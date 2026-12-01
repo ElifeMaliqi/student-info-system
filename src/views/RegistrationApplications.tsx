@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { CheckCircle, XCircle, Clock, User, Mail, Phone, Calendar, MapPin, FileText, AlertCircle, Loader2, Archive, ArchiveRestore, Trash2, VenetianMask } from 'lucide-react';
+import { CheckCircle, XCircle, Clock, User, Mail, Phone, Calendar, MapPin, FileText, AlertCircle, Loader2, Archive, ArchiveRestore, Trash2, VenetianMask, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useModulePermissions, useUser } from '../context/UserContext';
 import { api } from '../services/api';
@@ -11,6 +11,8 @@ import { Skeleton } from '../components/Skeleton';
 import { effectiveAge } from '../utils/age';
 import { NoteField, EMPTY_NOTE, saveNote, useConfirm, type NoteValue } from '../components/NoteField';
 import { supabase } from '../lib/supabase';
+
+const PAGE_SIZE = 25;
 
 export default function RegistrationApplications() {
   const { t } = useLanguage();
@@ -21,6 +23,8 @@ export default function RegistrationApplications() {
   const [selectedApp, setSelectedApp] = useState<RegistrationApplication | null>(null);
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'archived' | 'missing'>('all');
   const [roleTab, setRoleTab] = useState<'student' | 'teacher' | 'admin'>('student');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   // Admin accounts have no registration application, so the Admins tab (superadmin
   // only) lists their profiles instead. Loaded the first time the tab opens.
   const isSuperadmin = user?.role === 'superadmin';
@@ -44,6 +48,9 @@ export default function RegistrationApplications() {
   }, []);
 
   useEffect(() => { setNote(EMPTY_NOTE); }, [confirmAction, selectedApp?.id]);
+
+  // Any change to the search, filter or tab starts again from page 1.
+  useEffect(() => { setPage(1); }, [search, filter, roleTab]);
 
   useEffect(() => {
     if (roleTab !== 'admin' || admins !== null) return;
@@ -252,6 +259,21 @@ export default function RegistrationApplications() {
     ? missingInfoApps
     : activeApps.filter(app => filter === 'all' || app.status === filter);
 
+  // Search by name, email or phone, then show 25 users per page.
+  const q = search.trim().toLowerCase();
+  const matchesSearch = (u: { firstName?: string; lastName?: string; email?: string; phone?: string; secondaryPhone?: string }) =>
+    !q || [`${u.firstName ?? ''} ${u.lastName ?? ''}`, u.email, u.phone, u.secondaryPhone]
+      .some(v => (v ?? '').toLowerCase().includes(q));
+  const searchedApps = filteredApps.filter(matchesSearch);
+  const searchedAdmins = (admins ?? []).filter(matchesSearch);
+  const total = roleTab === 'admin' ? searchedAdmins.length : searchedApps.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const firstShown = total === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const lastShown = Math.min(currentPage * PAGE_SIZE, total);
+  const pagedApps = searchedApps.slice(firstShown - 1, lastShown);
+  const pagedAdmins = searchedAdmins.slice(firstShown - 1, lastShown);
+
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'pending': return 'text-amber-400 bg-amber-400/10 border-amber-400/20';
@@ -328,17 +350,28 @@ export default function RegistrationApplications() {
         ))}
       </div>
 
+      <div className="relative w-full sm:w-72 group">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30 group-focus-within:text-[#fc0ce4] transition-colors" />
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={t('registrations.search')}
+          className="w-full bg-white/5 border border-white/5 rounded-xl py-2 pl-10 pr-4 text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-[#fc0ce4]/40 focus:bg-[#fc0ce4]/5 focus:shadow-[0_0_15px_rgba(252,12,228,0.1)] transition-all"
+        />
+      </div>
+
       {roleTab === 'admin' ? (
         admins === null ? (
           <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-white/40" /></div>
-        ) : admins.length === 0 ? (
+        ) : searchedAdmins.length === 0 ? (
           <div className="glass-card p-12 rounded-2xl text-center">
             <AlertCircle className="w-12 h-12 text-white/20 mx-auto mb-4" />
             <p className="text-white/50">{adminsError || t('registrations.no_admins')}</p>
           </div>
         ) : (
           <div className="grid gap-4">
-            {admins.map((a) => (
+            {pagedAdmins.map((a) => (
               <div key={a.id} className="glass-card p-6 rounded-2xl">
                 <div className="flex items-start gap-4">
                   <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#fc0ce4] to-[#949ce4] flex items-center justify-center flex-shrink-0">
@@ -388,14 +421,14 @@ export default function RegistrationApplications() {
             </div>
           ))}
         </div>
-      ) : filteredApps.length === 0 ? (
+      ) : searchedApps.length === 0 ? (
         <div className="glass-card p-12 rounded-2xl text-center">
           <AlertCircle className="w-12 h-12 text-white/20 mx-auto mb-4" />
           <p className="text-white/50">{t('registrations.no_applications')}</p>
         </div>
       ) : (
         <div className="grid gap-4">
-          {filteredApps.map((app) => (
+          {pagedApps.map((app) => (
             <motion.div
               key={app.id}
               initial={{ opacity: 0, y: 20 }}
@@ -545,6 +578,37 @@ export default function RegistrationApplications() {
               </div>
             </motion.div>
           ))}
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <span className="text-xs text-white/40">
+            {t('logs.showing').replace('{from}', String(firstShown)).replace('{to}', String(lastShown)).replace('{total}', String(total))}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPage(Math.max(1, currentPage - 1))}
+              disabled={currentPage <= 1}
+              aria-label={t('logs.prev')}
+              title={t('logs.prev')}
+              className="p-2 rounded-lg border border-white/10 text-white/70 hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-xs text-white/60 min-w-[5.5rem] text-center">
+              {t('logs.page_of').replace('{page}', String(currentPage)).replace('{pages}', String(totalPages))}
+            </span>
+            <button
+              onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
+              disabled={currentPage >= totalPages}
+              aria-label={t('logs.next')}
+              title={t('logs.next')}
+              className="p-2 rounded-lg border border-white/10 text-white/70 hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 

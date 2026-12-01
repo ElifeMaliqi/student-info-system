@@ -4123,6 +4123,46 @@ export const api = {
       }));
     },
 
+    /** Classes the student is enrolled in, with degree, teacher and weekly schedule. */
+    getForStudent: async (studentId: string): Promise<{
+      id: string;
+      title: string;
+      programName: string;
+      teacherName: string;
+      sessions: { dayOfWeek: number; startTime: string; endTime: string }[];
+    }[]> => {
+      const { data, error } = await supabase
+        .from('class_enrollments')
+        .select(`
+          class:classes(
+            id,
+            title,
+            program_id,
+            class_sessions(day_of_week, start_time, end_time),
+            teacher:profiles!classes_teacher_id_fkey(first_name, last_name)
+          )
+        `)
+        .eq('student_id', studentId);
+
+      if (error) throw new Error(error.message);
+
+      return (data || [])
+        .map((e: any) => e.class)
+        .filter(Boolean)
+        .map((c: any) => ({
+          id:          c.id,
+          title:       c.title,
+          programName: c.program_id || 'General',
+          teacherName: c.teacher ? `${c.teacher.first_name ?? ''} ${c.teacher.last_name ?? ''}`.trim() : '',
+          sessions:    (c.class_sessions || []).map((s: any) => ({
+            dayOfWeek: s.day_of_week,
+            startTime: s.start_time,
+            endTime:   s.end_time,
+          })),
+        }))
+        .sort((a: { title: string }, b: { title: string }) => a.title.localeCompare(b.title));
+    },
+
     /** Invoice status per enrollment for one class and month (enrollment id → status). */
     getMonthInvoiceStatuses: async (classId: string, month: number, year: number): Promise<Record<string, string>> => {
       const { data, error } = await supabase

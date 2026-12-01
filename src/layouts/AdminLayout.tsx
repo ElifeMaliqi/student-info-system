@@ -169,6 +169,7 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
 
   const studentNavItems = [
     { id: 'dashboard',     label: t('nav.my_portal'),      icon: LayoutDashboard },
+    { id: 'classes',       label: t('nav.my_classes'),     icon: BookOpen        },
     { id: 'grades',        label: t('nav.grades'),         icon: ClipboardList   },
     { id: 'attendance',    label: t('nav.attendance'),     icon: CalendarCheck   },
     { id: 'invoices',      label: t('nav.invoices'),       icon: CreditCard      },
