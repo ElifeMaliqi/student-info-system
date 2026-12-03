@@ -23,6 +23,23 @@ interface AppSettings {
   logo_url: string;
 }
 
+// The live server rejects request bodies over 1 MB, so larger photos are scaled
+// down (to at most 400px, plenty for an avatar) before they're uploaded.
+async function shrinkAvatar(file: File): Promise<File> {
+  if (file.size <= 900 * 1024) return file;
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 400 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const type = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.9));
+  if (!blob) throw new Error('Could not process image');
+  return new File([blob], file.name, { type });
+}
+
 export default function Settings({ role }: { role: 'admin' | 'teacher' | 'student' | 'superadmin' }) {
   const isAdminRole = role === 'admin' || role === 'superadmin';
   // Platform, message/email templates, invoices, locations and data tabs are superadmin-only.
@@ -186,7 +203,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
     const file = e.target.files?.[0];
     if (!file || !user) return;
 
-    const maxSize = 2 * 1024 * 1024; // 2 MB
+    const maxSize = 10 * 1024 * 1024; // 10 MB
     if (file.size > maxSize) {
       showToast('error', t('settings.file_too_large'));
       return;
@@ -202,10 +219,11 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
     try {
       const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
       const path = `${user.id}/avatar.${ext}`;
+      const upload = await shrinkAvatar(file);
 
-      const { data: upData, error: upErr } = await supabase.storage.from('avatars').upload(path, file, {
+      const { data: upData, error: upErr } = await supabase.storage.from('avatars').upload(path, upload, {
         upsert: true,
-        contentType: file.type,
+        contentType: upload.type,
       });
       if (upErr) throw upErr;
 
