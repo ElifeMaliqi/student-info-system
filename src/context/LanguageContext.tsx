@@ -790,7 +790,7 @@ const translations = {
 
     // Settings additions
     'settings.platform': 'Platform Settings',
-    'settings.file_too_large': 'File too large. Maximum 2 MB.',
+    'settings.file_too_large': 'File too large. Maximum 10 MB.',
     'settings.file_type': 'Only JPG, PNG, GIF, or WebP files allowed.',
     'settings.upload_success': 'Profile picture uploaded.',
     'settings.upload_failed': 'Upload failed.',
@@ -802,7 +802,7 @@ const translations = {
     'settings.profile_section': 'My Profile',
     'settings.profile_desc': 'Manage your personal information and preferences.',
     'settings.email_username': 'Email (Username)',
-    'settings.file_hints': 'JPG, PNG, GIF, or WebP · Max 2 MB',
+    'settings.file_hints': 'JPG, PNG, GIF, or WebP · Max 10 MB',
     'settings.change_password': 'Change Password',
     'settings.new_password': 'New Password',
     'settings.confirm_password': 'Confirm Password',
@@ -1650,7 +1650,7 @@ const translations = {
 
     // Settings additions
     'settings.platform': 'Cilësimet e Platformës',
-    'settings.file_too_large': 'Skedari është shumë i madh. Maksimumi 2 MB.',
+    'settings.file_too_large': 'Skedari është shumë i madh. Maksimumi 10 MB.',
     'settings.file_type': 'Lejohen vetëm skedarë JPG, PNG, GIF ose WebP.',
     'settings.upload_success': 'Foto e profilit u ngarkua.',
     'settings.upload_failed': 'Ngarkimi dështoi.',
@@ -1662,7 +1662,7 @@ const translations = {
     'settings.profile_section': 'Profili im',
     'settings.profile_desc': 'Menaxho informacionin tënd personal dhe preferencat.',
     'settings.email_username': 'Email (Emri i Përdoruesit)',
-    'settings.file_hints': 'JPG, PNG, GIF ose WebP · Max 2 MB',
+    'settings.file_hints': 'JPG, PNG, GIF ose WebP · Max 10 MB',
     'settings.change_password': 'Ndrysho Fjalëkalimin',
     'settings.new_password': 'Fjalëkalim i Ri',
     'settings.confirm_password': 'Konfirmo Fjalëkalimin',

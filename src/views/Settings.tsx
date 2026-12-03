@@ -203,7 +203,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
     const file = e.target.files?.[0];
     if (!file || !user) return;
 
-    const maxSize = 2 * 1024 * 1024; // 2 MB
+    const maxSize = 10 * 1024 * 1024; // 10 MB
     if (file.size > maxSize) {
       showToast('error', t('settings.file_too_large'));
       return;
