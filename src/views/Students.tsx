@@ -32,6 +32,7 @@ type AdminStudent = {
   location?: string;
   age: number | null;
   dateOfBirth: string | null;
+  enrollmentDate: string | null; // set by an admin; null = the day they enrolled
   avatar: string;
   classes: { classId: string; className: string; programId: string; programName: string; enrolledAt: string }[];
   programs: { programId: string; programName: string }[];
@@ -49,7 +50,11 @@ interface EditStudentForm {
   age: string;
   dateOfBirth: string;
   monthlyPrice: string; // custom price; '' = automatic price from Settings
+  enrollmentDate: string; // '' = the day they enrolled
 }
+
+// Plain dates ('YYYY-MM-DD') are read as local days so they don't shift a day.
+const toDate = (d: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T00:00:00` : d);
 
 type CsvStudentRow = {
   firstName: string;
@@ -146,6 +151,7 @@ export default function Students() {
     age: '',
     dateOfBirth: '',
     monthlyPrice: '',
+    enrollmentDate: '',
   });
   const [savingEdit, setSavingEdit] = useState(false);
   // Edit form: degree + class enrollment
@@ -628,6 +634,7 @@ export default function Students() {
       age: student.age != null ? String(student.age) : '',
       dateOfBirth: student.dateOfBirth || '',
       monthlyPrice: pricing?.customAmounts[student.id] != null ? String(pricing.customAmounts[student.id]) : '',
+      enrollmentDate: student.enrollmentDate || '',
     });
     setEditClasses(student.classes.map(c => ({ classId: c.classId, className: c.className })));
     loadEditClasses(student.programs[0]?.programName || student.classes[0]?.programName || '');
@@ -665,6 +672,7 @@ export default function Students() {
         location: editForm.location || undefined,
         age: editAge.age,
         dateOfBirth: editAge.date_of_birth,
+        ...(isPrivileged ? { enrollmentDate: editForm.enrollmentDate || null } : {}),
       });
 
       // Custom monthly price (empty = automatic price from Settings).
@@ -747,9 +755,10 @@ export default function Students() {
 
   // Helper to get month status for payment calendar
   const getMonthPaymentStatus = (year: number, month: number) => {
-    if (!selectedStudentForPanel?.classes?.[0]?.enrolledAt) return 'gray';
+    const enrolledOn = selectedStudentForPanel?.enrollmentDate || selectedStudentForPanel?.classes?.[0]?.enrolledAt;
+    if (!enrolledOn) return 'gray';
     
-    const enrolledDate = new Date(selectedStudentForPanel.classes[0].enrolledAt);
+    const enrolledDate = toDate(enrolledOn);
     const enrollYear = enrolledDate.getFullYear();
     const enrollMonth = enrolledDate.getMonth();
     const currentDate = new Date();
@@ -1252,8 +1261,9 @@ export default function Students() {
                     const extraPrograms = student.programs.length - 1;
                     const firstClass = student.classes[0];
                     const extraClasses = student.classes.length - 1;
-                    const enrollDate = firstClass?.enrolledAt
-                      ? new Date(firstClass.enrolledAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                    const enrolledOn = student.enrollmentDate || firstClass?.enrolledAt;
+                    const enrollDate = enrolledOn
+                      ? toDate(enrolledOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
                       : '–';
                     return (
                       <tr
@@ -2092,6 +2102,19 @@ export default function Students() {
                   />
                   <p className="text-[10px] text-white/30 mt-1 ml-1">{isSuperadmin ? t('price.auto_hint') : t('price.superadmin_only')}</p>
                 </div>
+
+                {isPrivileged && (
+                  <div>
+                    <input
+                      type="date"
+                      value={editForm.enrollmentDate}
+                      onChange={(e) => setEditForm((f) => ({ ...f, enrollmentDate: e.target.value }))}
+                      aria-label={t('students.enrollment_date')}
+                      className="glass-input w-full px-3 py-2.5 rounded-xl text-sm"
+                    />
+                    <p className="text-[10px] text-white/30 mt-1 ml-1">{t('students.enrollment_date_hint')}</p>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
