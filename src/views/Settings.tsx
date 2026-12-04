@@ -21,6 +21,7 @@ interface AppSettings {
   open_hours: string;
   timezone: string;
   logo_url: string;
+  email_notifications_enabled?: boolean;
 }
 
 // The live server rejects request bodies over 1 MB, so larger photos are scaled
@@ -337,6 +338,25 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
       showToast('error', err.message || t('settings.save_failed'));
     } finally {
       setSavingTemplate('');
+    }
+  };
+
+  const [savingEmailToggle, setSavingEmailToggle] = useState(false);
+  const emailNotificationsOn = appSettings?.email_notifications_enabled !== false;
+  const handleToggleEmailNotifications = async () => {
+    if (!appSettings) return;
+    const enabled = !emailNotificationsOn;
+    setSavingEmailToggle(true);
+    try {
+      const { error } = await supabase.from('app_settings').update({ email_notifications_enabled: enabled }).eq('id', appSettings.id);
+      if (error) throw error;
+      setAppSettings({ ...appSettings, email_notifications_enabled: enabled });
+      await saveNote('system', enabled ? 'Email notifications turned on' : 'Email notifications turned off', null);
+      showToast('success', t(enabled ? 'settings.email_notifications_on' : 'settings.email_notifications_off'));
+    } catch (err: any) {
+      showToast('error', err.message || t('settings.save_failed'));
+    } finally {
+      setSavingEmailToggle(false);
     }
   };
 
@@ -750,6 +770,30 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
                   {t('settings.email_templates')}
                 </h2>
                 <p className="text-white/40 text-sm mb-6">{t('settings.emails_desc')}</p>
+
+                <div className="flex items-center justify-between gap-4 border border-white/8 rounded-2xl p-5 mb-8 bg-white/[0.02]">
+                  <div>
+                    <div className="text-sm font-semibold text-white">{t('settings.email_notifications')}</div>
+                    <div className="text-[11px] text-white/40 mt-0.5">{t('settings.email_notifications_desc')}</div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {savingEmailToggle && <Loader2 className="w-3.5 h-3.5 animate-spin text-white/40" />}
+                    <span className={`text-xs font-semibold ${emailNotificationsOn ? 'text-[#fc0ce4]' : 'text-white/40'}`}>
+                      {emailNotificationsOn ? t('settings.on') : t('settings.off')}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={emailNotificationsOn}
+                      aria-label={t('settings.email_notifications')}
+                      onClick={() => void handleToggleEmailNotifications()}
+                      disabled={savingEmailToggle || !appSettings}
+                      className={`relative w-11 h-6 rounded-full border transition-colors disabled:opacity-30 ${emailNotificationsOn ? 'bg-[#fc0ce4]/30 border-[#fc0ce4]/40' : 'bg-white/5 border-white/10'}`}
+                    >
+                      <span className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] rounded-full transition-transform ${emailNotificationsOn ? 'translate-x-5 bg-[#fc0ce4]' : 'bg-white/40'}`} />
+                    </button>
+                  </div>
+                </div>
 
                 {emailTemplates.length === 0 ? (
                   <div className="flex items-center justify-center py-10 text-white/30 text-sm">

@@ -820,7 +820,7 @@ async function loadStudentProfile(profileId: string): Promise<StudentData> {
 
   const { data: profile, error } = await supabase
     .from('profiles')
-    .select('id, first_name, last_name, email, phone, location, avatar_url, role, age, date_of_birth')
+    .select('id, first_name, last_name, email, phone, location, avatar_url, role, age, date_of_birth, enrollment_date')
     .eq('id', profileId)
     .maybeSingle();
 
@@ -867,7 +867,10 @@ async function loadStudentProfile(profileId: string): Promise<StudentData> {
     address: profile.location || '',
     program: programName,
     status: 'Active',
-    date: enrollment?.enrolled_at ? formatDate(enrollment.enrolled_at) : 'N/A',
+    // An enrollment date set by an admin wins over the day they joined a class.
+    date: profile.enrollment_date
+      ? new Date(`${profile.enrollment_date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+      : enrollment?.enrolled_at ? formatDate(enrollment.enrolled_at) : 'N/A',
     avatar: profile.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${profileId}`,
     attendance: attendanceRate,
     age: profile.age ?? null,

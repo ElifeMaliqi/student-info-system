@@ -65,7 +65,8 @@ async function runSync(client: PoolClient): Promise<void> {
   // 3. All enrollments with class info (no status filter — same approach as SMS dedup fix)
   const { rows: enrollments } = await client.query(`
     SELECT ce.id, ce.student_id, ce.class_id, ce.enrolled_at, c.title AS class_title,
-           p.id AS profile_id, p.first_name, p.last_name, p.email, p.phone, p.age, p.date_of_birth
+           p.id AS profile_id, p.first_name, p.last_name, p.email, p.phone, p.age, p.date_of_birth,
+           p.enrollment_date
       FROM class_enrollments ce
       LEFT JOIN classes c ON c.id = ce.class_id
       LEFT JOIN profiles p ON p.id = ce.student_id`);
@@ -87,12 +88,27 @@ async function runSync(client: PoolClient): Promise<void> {
   const curIdx = curYear * 12 + curMonth - 1;
   const monthIdx = (d: Date) => { const sd = schoolDate(d); return sd.y * 12 + sd.m - 1; };
 
+  // An enrollment date set on the student (Students > Edit) replaces the day they
+  // first joined: it applies to the classes from their first month. Classes added
+  // in a later month keep their own date (the cut-off day still applies to those).
+  const firstJoinMonth = new Map<string, number>();
+  for (const enr of enrollments) {
+    if (!enr.enrolled_at || !enr.student_id) continue;
+    const idx = monthIdx(new Date(enr.enrolled_at));
+    const prev = firstJoinMonth.get(enr.student_id);
+    if (prev === undefined || idx < prev) firstJoinMonth.set(enr.student_id, idx);
+  }
+  const enrolledOn = (enr: any): Date =>
+    enr.enrollment_date && monthIdx(new Date(enr.enrolled_at)) === firstJoinMonth.get(enr.student_id)
+      ? new Date(enr.enrollment_date)
+      : new Date(enr.enrolled_at);
+
   // New students: this month is their first month in any class, and they have never
   // had an invoice for an earlier month (that rules out returning / re-activated students).
   const firstClassMonth = new Map<string, number>();
   for (const enr of enrollments) {
     if (!enr.enrolled_at || !enr.student_id) continue;
-    const idx = monthIdx(new Date(enr.enrolled_at));
+    const idx = monthIdx(enrolledOn(enr));
     const prev = firstClassMonth.get(enr.student_id);
     if (prev === undefined || idx < prev) firstClassMonth.set(enr.student_id, idx);
   }
@@ -107,7 +123,7 @@ async function runSync(client: PoolClient): Promise<void> {
   const pendingInvoiceSms: Record<string, unknown>[] = [];
   for (const enr of enrollments) {
     if (!enr.enrolled_at) continue;
-    const enrolled = schoolDate(new Date(enr.enrolled_at));
+    const enrolled = schoolDate(enrolledOn(enr));
     const enrolledIdx = enrolled.y * 12 + enrolled.m - 1;
     if (enrolledIdx > curIdx) continue;
     if (enrolledIdx === curIdx) {

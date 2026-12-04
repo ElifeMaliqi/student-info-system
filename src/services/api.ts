@@ -1853,6 +1853,7 @@ export const api = {
       location?: string;
       age: number | null;
       dateOfBirth: string | null;
+      enrollmentDate: string | null;
       avatar: string;
       classes: { classId: string; className: string; programId: string; programName: string; enrolledAt: string }[];
       programs: { programId: string; programName: string }[];
@@ -1863,7 +1864,7 @@ export const api = {
       const [profilesResult, pendingAppsResult] = await Promise.all([
         supabase
           .from('profiles')
-          .select('id, first_name, last_name, parent_first_name, email, phone, secondary_phone, location, avatar_url, program, age, date_of_birth')
+          .select('id, first_name, last_name, parent_first_name, email, phone, secondary_phone, location, avatar_url, program, age, date_of_birth, enrollment_date')
           .eq('role', 'student')
           .eq('is_archived', false)
           .order('first_name'),
@@ -1992,6 +1993,7 @@ export const api = {
           location: p.location || undefined,
           age: p.age ?? null,
           dateOfBirth: p.date_of_birth || null,
+          enrollmentDate: p.enrollment_date || null,
           avatar:   p.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.id}`,
           classes,
           programs,
@@ -2013,6 +2015,8 @@ export const api = {
         // Left out = unchanged (e.g. CSV import doesn't carry an age).
         age?: number | null;
         dateOfBirth?: string | null;
+        // Admin-only; left out = unchanged, '' / null = back to the day they enrolled.
+        enrollmentDate?: string | null;
       }
     ): Promise<void> => {
       const { error } = await supabase
@@ -2027,6 +2031,7 @@ export const api = {
           location: updates.location || null,
           ...(updates.age !== undefined ? { age: updates.age } : {}),
           ...(updates.dateOfBirth !== undefined ? { date_of_birth: updates.dateOfBirth || null } : {}),
+          ...(updates.enrollmentDate !== undefined ? { enrollment_date: updates.enrollmentDate || null } : {}),
           updated_at: new Date().toISOString(),
         })
         .eq('id', studentId)
