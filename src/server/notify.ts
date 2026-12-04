@@ -99,6 +99,17 @@ const EMAIL_DEFAULTS: Record<string, EmailTemplate> = {
   },
 };
 
+// Settings > Email Templates on/off switch for notification emails (not password
+// reset). Treated as on if the column doesn't exist yet (migration not applied).
+export async function emailNotificationsEnabled(): Promise<boolean> {
+  try {
+    const { rows } = await query<{ enabled: boolean | null }>(
+      `SELECT bool_and(email_notifications_enabled) AS enabled FROM app_settings`
+    );
+    return rows[0]?.enabled !== false;
+  } catch { return true; }
+}
+
 export async function getEmailTemplate(type: string): Promise<EmailTemplate> {
   const def = EMAIL_DEFAULTS[type];
   try {
@@ -178,6 +189,7 @@ ${row('Status', `<span style="color:#10b981;font-weight:700;">Paid</span>`, true
 
 // Sends an invoice email (new, updated or payment receipt). Fields are validated by the caller.
 export async function sendInvoiceEmail(body: Record<string, unknown>): Promise<void> {
+  if (!(await emailNotificationsEnabled())) return;
   if (!resend) throw new Error('Email provider not configured');
   const { studentEmail, studentName, className, invoiceTitle, invoiceId, amount, dueDate, status, mode, changeSummary } = body;
 

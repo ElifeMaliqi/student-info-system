@@ -7,6 +7,7 @@ import { appUrl } from '../../../../server/app-url';
 import {
   resend, getFromEmail, esc, interpolate, normalizePhone, sendSms, getSmsTemplate, getEmailTemplate,
   renderEmailSubject, renderEmailBody, EMAIL_FOOTER, emailContent, sendInvoiceEmail, sendInvoiceSms,
+  emailNotificationsEnabled,
 } from '../../../../server/notify';
 import crypto from 'crypto';
 
@@ -49,6 +50,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ nam
   if (user && !publicFns.includes(name)) {
     const denied = await checkRecipients(name, body as Record<string, unknown>, user);
     if (denied) return NextResponse.json({ success: false, error: denied }, { status: 403 });
+  }
+
+  // Notification emails can be switched off in Settings > Email Templates.
+  // Password reset emails are not notifications and always go out.
+  const NOTIFICATION_EMAILS = [
+    'send-announcement-email', 'send-attendance-alert-email', 'send-invoice-email',
+    'send-grade-email', 'send-class-update-email',
+  ];
+  if (NOTIFICATION_EMAILS.includes(name) && !(await emailNotificationsEnabled())) {
+    return NextResponse.json({ success: true, skipped: true, sent: 0, total: 0, message: 'Email notifications are turned off' });
   }
 
   try {
