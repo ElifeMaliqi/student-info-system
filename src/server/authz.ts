@@ -75,6 +75,21 @@ const NO_GENERIC_ACCESS_TABLES = new Set(['auth_users', 'password_reset_tokens']
 // Role definitions: superadmin only (Superadmin > Roles).
 const SUPERADMIN_ONLY_TABLES = new Set(['system_roles', 'role_permissions']);
 
+// Admins may read these but only superadmins change them: classes and degrees,
+// invoice settings and per-student prices, locations, message/email templates
+// and platform settings. The app already hides these edits from admins.
+const SUPERADMIN_WRITE_TABLES = new Set([
+  'classes',
+  'class_sessions',
+  'programs',
+  'invoice_settings',
+  'student_invoice_overrides',
+  'locations',
+  'email_templates',
+  'message_templates',
+  'app_settings',
+]);
+
 // The only tables a `select` may embed (e.g. `teacher:profiles!fk(...)`). Embedded
 // rows used to skip every rule above, so `auth_users!profiles_id_fkey(encrypted_password)`
 // returned password hashes. These are the tables the app actually embeds.
@@ -135,7 +150,21 @@ export interface AuthzDecision {
    * add themselves to a private event and then read it).
    */
   ownEventIds?: unknown[];
+  /**
+   * Teachers: limit an update or delete to rows of their own classes (`kind`
+   * class) or grade tables (`kind` grade_table) by this column. The caller looks
+   * the ids up and adds the filter.
+   */
+  teacherScope?: { column: string; kind: TeacherOwnKind };
+  /**
+   * Teachers: the class or grade table ids a write puts rows into. The caller
+   * checks every one is the teacher's own.
+   */
+  teacherOwnIds?: { kind: TeacherOwnKind; ids: unknown[] };
 }
+
+/** A teacher's own classes, or grade tables of those classes (or that they made). */
+export type TeacherOwnKind = 'class' | 'grade_table';
 
 function participantInsertCheck(table: string, action: string, req: DbQueryRequest): unknown[] | undefined {
   if (table !== 'calendar_event_participants' || (action !== 'insert' && action !== 'upsert')) return undefined;
@@ -216,6 +245,7 @@ export function authorizeDbRequest(user: AuthzUser, req: DbQueryRequest): AuthzD
   if (table === 'activity_logs') return DENY;
   if (NO_GENERIC_ACCESS_TABLES.has(table)) return DENY;
   if (SUPERADMIN_ONLY_TABLES.has(table) && role !== 'superadmin') return DENY;
+  if (SUPERADMIN_WRITE_TABLES.has(table) && isWrite(action) && role !== 'superadmin') return DENY;
 
   // Nobody can make an account a superadmin from the app (also enforced by DB
   // triggers), and only superadmins may change roles at all.
@@ -275,6 +305,29 @@ export function authorizeDbRequest(user: AuthzUser, req: DbQueryRequest): AuthzD
         // Their own notes only.
         if (bodyRows(req).some((r) => 'teacher_id' in r && r.teacher_id !== user.id)) return DENY;
         if (action === 'update' || action === 'delete') injectEqFilter(req, 'teacher_id', user.id);
+      } else if (table === 'grade_tables') {
+        // Grade tables of their own classes, made in their own name.
+        if (bodyRows(req).some((r) => 'teacher_id' in r && r.teacher_id !== user.id)) return DENY;
+        if (action === 'update' || action === 'delete') {
+          if (bodyKeys(req).includes('class_id')) return DENY;
+          return { allowed: true, teacherScope: { column: 'id', kind: 'grade_table' } };
+        }
+        if (bodyRows(req).some((r) => r.teacher_id !== user.id)) return DENY;
+        return { allowed: true, teacherOwnIds: { kind: 'class', ids: bodyRows(req).map((r) => r.class_id) } };
+      } else if (table === 'grade_table_entries') {
+        // Grades only in their own grade tables.
+        if (action === 'update' || action === 'delete') {
+          if (bodyKeys(req).includes('grade_table_id')) return DENY;
+          return { allowed: true, teacherScope: { column: 'grade_table_id', kind: 'grade_table' } };
+        }
+        return { allowed: true, teacherOwnIds: { kind: 'grade_table', ids: bodyRows(req).map((r) => r.grade_table_id) } };
+      } else if (table === 'class_attendance') {
+        // Attendance only for their own classes.
+        if (action === 'update' || action === 'delete') {
+          if (bodyKeys(req).includes('class_id')) return DENY;
+          return { allowed: true, teacherScope: { column: 'class_id', kind: 'class' } };
+        }
+        return { allowed: true, teacherOwnIds: { kind: 'class', ids: bodyRows(req).map((r) => r.class_id) } };
       }
       return { allowed: true, ownEventIds: participantInsertCheck(table, action, req) };
     }

@@ -6,6 +6,7 @@ import {
   authorizeDbRequest,
   publicLookupColumns,
   sanitizePublicRegistration,
+  type TeacherOwnKind,
 } from '../../../server/authz';
 import type { DbQueryRequest } from '../../../types/db-query';
 import { NAMED_QUERIES } from '../../../server/named-queries';
@@ -19,6 +20,13 @@ function writeActivityOf(action: unknown): 'add' | 'edit' | 'delete' | null {
   return null;
 }
 const ACTIVITY_VERB = { add: 'Added', edit: 'Updated', delete: 'Deleted' } as const;
+
+// A teacher's own classes, and the grade tables of those classes or that they made.
+const TEACHER_OWN_SQL: Record<TeacherOwnKind, string> = {
+  class: `SELECT id FROM classes WHERE teacher_id = $1`,
+  grade_table: `SELECT id FROM grade_tables
+                WHERE teacher_id = $1 OR class_id IN (SELECT id FROM classes WHERE teacher_id = $1)`,
+};
 
 export async function POST(req: NextRequest) {
   const token = getBearerToken(req.headers.get('authorization'));
@@ -135,6 +143,18 @@ export async function POST(req: NextRequest) {
         [ids, user.id]
       );
       if (!ids.length || rows[0]?.n !== ids.length) {
+        return NextResponse.json({ data: null, error: { message: 'Forbidden' } }, { status: 403 });
+      }
+    }
+    if (decision.allowed && decision.teacherScope) {
+      const { rows } = await query<{ id: string }>(TEACHER_OWN_SQL[decision.teacherScope.kind], [user.id]);
+      body.filters = [...(body.filters || []), { op: 'in', column: decision.teacherScope.column, value: rows.map((r) => r.id) }];
+    }
+    if (decision.allowed && decision.teacherOwnIds) {
+      const ids = [...new Set(decision.teacherOwnIds.ids.map(String))];
+      const { rows } = await query<{ id: string }>(TEACHER_OWN_SQL[decision.teacherOwnIds.kind], [user.id]);
+      const own = new Set(rows.map((r) => String(r.id)));
+      if (!ids.length || ids.some((id) => !own.has(id))) {
         return NextResponse.json({ data: null, error: { message: 'Forbidden' } }, { status: 403 });
       }
     }

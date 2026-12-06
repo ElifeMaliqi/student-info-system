@@ -12,6 +12,10 @@ export async function POST(req: NextRequest) {
   }
 
   const { fn, args } = (await req.json()) as { fn: string; args: Record<string, unknown> };
+  // Removing a teacher is superadmin work in the app (Teachers page).
+  if (fn === 'admin_delete_teacher_account' && user.role !== 'superadmin') {
+    return NextResponse.json({ data: null, error: { message: 'Forbidden' } }, { status: 403 });
+  }
   const result = await withUserContext(user.id, (client) => executeRpc(client, fn, args ?? {}, user.id));
   const rpcActivity = fn === 'approve_registration_application' ? 'add'
     : fn === 'admin_delete_student_account' || fn === 'admin_delete_teacher_account' ? 'delete'

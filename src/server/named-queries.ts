@@ -273,7 +273,7 @@ export const NAMED_QUERIES: Record<string, NamedQuery> = {
   },
   // Only ever touches a teacher account (every part is gated on role = 'teacher').
   'users.updateTeacher': {
-    roles: ADMINS,
+    roles: SUPERADMIN,
     sql: `
       WITH old AS (
         SELECT email FROM profiles WHERE id = $1 AND role = 'teacher'
@@ -290,7 +290,7 @@ export const NAMED_QUERIES: Record<string, NamedQuery> = {
       RETURNING id`,
   },
   'users.assignClassesToTeacher': {
-    roles: ADMINS,
+    roles: SUPERADMIN,
     validate: (p) => (isUuid(p[0]) && Array.isArray(p[1]) && p[1].every(isUuid) ? null : 'Invalid ids'),
     sql: `
       UPDATE classes SET teacher_id = $1, updated_at = now()
