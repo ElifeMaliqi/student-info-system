@@ -2,11 +2,11 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { CheckCircle, XCircle, Clock, User, Mail, Phone, Calendar, MapPin, FileText, AlertCircle, Loader2, Archive, ArchiveRestore, Trash2, VenetianMask, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CheckCircle, XCircle, Clock, User, Mail, Phone, Calendar, MapPin, FileText, AlertCircle, Loader2, Archive, ArchiveRestore, Trash2, VenetianMask, Search, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useModulePermissions, useUser } from '../context/UserContext';
 import { api } from '../services/api';
-import { RegistrationApplication, Class, UserWithRole } from '../types';
+import { RegistrationApplication, Class, UserWithRole, SystemRole } from '../types';
 import { Skeleton } from '../components/Skeleton';
 import { effectiveAge } from '../utils/age';
 import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
@@ -52,6 +52,53 @@ export default function RegistrationApplications() {
 
   // Any change to the search, filter or tab starts again from page 1.
   useEffect(() => { setPage(1); }, [search, filter, roleTab]);
+
+  // Custom roles (Superadmin > Roles) a superadmin can give admins and teachers.
+  const [customRoles, setCustomRoles] = useState<SystemRole[]>([]);
+  const [teacherAccounts, setTeacherAccounts] = useState<Map<string, { id: string; roleId: string | null }>>(new Map());
+  const [savingRoleFor, setSavingRoleFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isSuperadmin) return;
+    api.roles.getAll().then(roles => setCustomRoles(roles.filter(r => !r.isSystemRole))).catch(() => setCustomRoles([]));
+  }, [isSuperadmin]);
+  useEffect(() => {
+    if (!isSuperadmin || roleTab !== 'teacher') return;
+    api.users.getAll({ role: 'teacher' })
+      .then(list => setTeacherAccounts(new Map(list.map(u => [u.email.toLowerCase(), { id: u.id, roleId: u.roleId ?? null }]))))
+      .catch(() => setTeacherAccounts(new Map()));
+  }, [isSuperadmin, roleTab]);
+
+  const changeRole = async (userId: string, email: string, name: string, roleId: string) => {
+    setSavingRoleFor(userId);
+    try {
+      await api.users.setSystemRole(userId, roleId || null);
+      const roleName = customRoles.find(r => r.id === roleId)?.name || t('roles.default_access');
+      await saveNote('people', `Role set – ${name}: ${roleName}`, null);
+      setAdmins(prev => prev && prev.map(a => (a.id === userId ? { ...a, roleId: roleId || undefined } : a)));
+      setTeacherAccounts(prev => new Map(prev).set(email.toLowerCase(), { id: userId, roleId: roleId || null }));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Failed to change the role');
+    } finally {
+      setSavingRoleFor(null);
+    }
+  };
+
+  const rolePicker = (userId: string, email: string, name: string, roleId: string | null | undefined) => (
+    <div className="mt-3 flex items-center gap-2 text-sm text-white/60" onClick={(e) => e.stopPropagation()}>
+      <ShieldCheck className="w-4 h-4" />
+      <span>{t('roles.picker_label')}</span>
+      <select
+        value={roleId || ''}
+        disabled={savingRoleFor === userId}
+        onChange={(e) => void changeRole(userId, email, name, e.target.value)}
+        className="glass-select px-3 py-1.5 rounded-xl text-sm text-white disabled:opacity-50"
+      >
+        <option value="">{t('roles.default_access')}</option>
+        {customRoles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+      </select>
+      {savingRoleFor === userId && <Loader2 className="w-4 h-4 animate-spin" />}
+    </div>
+  );
 
   useEffect(() => {
     if (roleTab !== 'admin' || admins !== null) return;
@@ -394,6 +441,7 @@ export default function RegistrationApplications() {
                         {t('registrations.created')} {new Date(a.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                       </div>
                     )}
+                    {isSuperadmin && rolePicker(a.id, a.email, `${a.firstName} ${a.lastName}`, a.roleId)}
                   </div>
                   <RecordNotesButton
                     notes={notesFor('account', a.email?.toLowerCase())}
@@ -501,6 +549,10 @@ export default function RegistrationApplications() {
                         {t('registrations.applied')} {app.createdAt}
                       </div>
                     )}
+                    {isSuperadmin && app.role === 'teacher' && (() => {
+                      const account = teacherAccounts.get((app.email || '').toLowerCase());
+                      return account ? rolePicker(account.id, app.email, `${app.firstName} ${app.lastName}`, account.roleId) : null;
+                    })()}
                   </div>
                 </div>
 

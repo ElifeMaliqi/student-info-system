@@ -4553,6 +4553,15 @@ export const api = {
     /** Updates a teacher's name, email and phone. The email is changed on the login
      *  record (auth_users) and the registration record in the same statement, so the
      *  teacher signs in with the new address. */
+    /** Superadmin: give an admin or teacher a custom role (Superadmin > Roles), or none. */
+    setSystemRole: async (userId: string, roleId: string | null): Promise<void> => {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ system_role_id: roleId })
+        .eq('id', userId);
+      if (error) throw new Error(error.message);
+    },
+
     updateTeacher: async (teacherId: string, updates: { firstName: string; lastName: string; email: string; phone?: string }): Promise<void> => {
       const email = updates.email.trim().toLowerCase();
       const post = async (queryName: string, params: unknown[]) => {
