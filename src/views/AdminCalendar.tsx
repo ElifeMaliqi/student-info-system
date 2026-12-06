@@ -574,7 +574,7 @@ export default function AdminCalendar() {
       setRescheduleMode(false);
       setRescheduleReason('');
       await loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { setRescheduleSaving(false); }
   }
 
@@ -605,7 +605,7 @@ export default function AdminCalendar() {
       setDetailClass(null);
       setCancelReason('');
       await loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { setCancelSaving(false); setConfirmCancel(false); }
   }
 
@@ -698,7 +698,7 @@ export default function AdminCalendar() {
       setBulkOpen(false);
       setBulkReason('');
       await loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { setBulkSaving(false); }
   }
 
@@ -772,7 +772,7 @@ export default function AdminCalendar() {
       await saveNote('calendar', `Event deleted – ${selEvent.title}`, deleteNote);
       setShowDetail(false); setSelEvent(null);
       void loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { setDeleting(false); }
   }
 
@@ -786,7 +786,7 @@ export default function AdminCalendar() {
         participants: prev.participants?.map(p => p.user_id === user.id ? { ...p, rsvp_status: status } : p),
       } : prev);
       void loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { setUpdatingRsvp(false); }
   }
 

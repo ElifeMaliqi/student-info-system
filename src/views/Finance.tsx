@@ -228,7 +228,7 @@ export default function Finance() {
       playPopSound();
       const students = await api.finance.getStudentsForSettings();
       setSettingsStudents(students);
-    } catch (err) { console.error(err); }
+    } catch (err) { console.error(err); alert(err instanceof Error ? err.message : 'Something went wrong. Please try again.'); }
     finally { setArchivingStudentId(null); }
   }
 
@@ -245,7 +245,7 @@ export default function Finance() {
       const students = await api.finance.getStudentsForSettings();
       setSettingsStudents(students);
       setSelectedStudentIds(new Set());
-    } catch (err) { console.error(err); }
+    } catch (err) { console.error(err); alert(err instanceof Error ? err.message : 'Something went wrong. Please try again.'); }
     finally { setRestoringDefaults(false); }
   }
 
@@ -498,7 +498,7 @@ export default function Finance() {
       setStatusInvoice(null);
       playPopSound();
       await loadAll();
-    } catch (err) { console.error(err); }
+    } catch (err) { console.error(err); alert(err instanceof Error ? err.message : 'Something went wrong. Please try again.'); }
     finally { setChangingStatus(false); }
   }
 
@@ -525,7 +525,7 @@ export default function Finance() {
       setEditInvoice(null);
       playPopSound();
       await loadAll();
-    } catch (err) { console.error(err); }
+    } catch (err) { console.error(err); alert(err instanceof Error ? err.message : 'Something went wrong. Please try again.'); }
     finally { setSavingEdit(false); }
   }
 
@@ -568,7 +568,7 @@ export default function Finance() {
       setSettingsStudents(students);
       setSelectedStudentIds(new Set());
       setSettingsStep(1);
-    } catch (err) { console.error(err); }
+    } catch (err) { console.error(err); alert(err instanceof Error ? err.message : 'Something went wrong. Please try again.'); }
     finally { setSavingSettings(false); }
   }
 
