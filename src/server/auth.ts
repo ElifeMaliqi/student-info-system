@@ -44,6 +44,28 @@ export interface AuthUser {
     byName: string;
     asName: string;
   };
+  /**
+   * Module limits from the account's custom role (Superadmin > Roles), as
+   * module → actions. Absent for superadmins and accounts without a role.
+   */
+  permissions?: Record<string, string[]>;
+}
+
+// A role's limits, module → actions (role_permissions.actions is a JSON array).
+const PERMISSIONS_SQL = (profileAlias: string) => `
+  COALESCE((
+    SELECT json_object_agg(rp.module, rp.actions)
+    FROM role_permissions rp
+    WHERE rp.role_id = ${profileAlias}.system_role_id AND ${profileAlias}.role <> 'superadmin'
+  ), '{}'::json)`;
+
+function rolePermissions(raw: unknown): Record<string, string[]> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, string[]> = {};
+  for (const [module, actions] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(actions) && actions.length > 0) out[module] = actions.map(String);
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Archived students can no longer sign in or use an existing session. */
@@ -122,8 +144,8 @@ export async function verifyToken(token: string): Promise<AuthUser | null> {
     // is not one (superadmins can't be impersonated).
     const byId = (payload as { imp?: unknown }).imp;
     if (typeof byId !== 'string' || !byId) return null;
-    const { rows } = await query<{ id: string; email: string; role: string; as_name: string; by_id: string; by_name: string }>(
-      `SELECT t.id, t.email, t.role,
+    const { rows } = await query<{ id: string; email: string; role: string; as_name: string; by_id: string; by_name: string; permissions: unknown }>(
+      `SELECT t.id, t.email, t.role, ${PERMISSIONS_SQL('t')} AS permissions,
               trim(coalesce(t.first_name, '') || ' ' || coalesce(t.last_name, '')) AS as_name,
               i.id AS by_id,
               trim(coalesce(i.first_name, '') || ' ' || coalesce(i.last_name, '')) AS by_name
@@ -139,19 +161,20 @@ export async function verifyToken(token: string): Promise<AuthUser | null> {
       email: r.email,
       role: r.role,
       impersonation: { byId: r.by_id, byName: r.by_name, asName: r.as_name },
+      permissions: rolePermissions(r.permissions),
     };
   }
 
   // An archived student's session ends: every request is refused.
-  const { rows } = await query<{ id: string; email: string; role: string }>(
-    `SELECT p.id, p.email, p.role
+  const { rows } = await query<{ id: string; email: string; role: string; permissions: unknown }>(
+    `SELECT p.id, p.email, p.role, ${PERMISSIONS_SQL('p')} AS permissions
      FROM profiles p
      WHERE p.id = $1 AND NOT (p.role = 'student' AND COALESCE(p.is_archived, false))`,
     [id]
   );
   const r = rows[0];
   if (!r) return null;
-  return { id: r.id, email: r.email, role: r.role };
+  return { id: r.id, email: r.email, role: r.role, permissions: rolePermissions(r.permissions) };
 }
 
 /**

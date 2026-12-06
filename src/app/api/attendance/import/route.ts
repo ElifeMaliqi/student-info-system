@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getBearerToken, verifyToken } from '../../../../server/auth';
+import { checkModule } from '../../../../server/module-permissions';
 import { logImpersonatedAction } from '../../../../server/impersonation';
 import { withUserContext } from '../../../../server/db';
 import { PRIVILEGED_ROLES } from '../../../../server/authz';
@@ -44,6 +45,8 @@ export async function POST(req: NextRequest) {
   const token = getBearerToken(req.headers.get('authorization'));
   const user = token ? await verifyToken(token) : null;
   if (!user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+  const limited = checkModule(user, [['attendance', 'update']]);
+  if (limited) return NextResponse.json({ error: limited }, { status: 403 });
 
   let form: FormData;
   try { form = await req.formData(); }

@@ -11,6 +11,7 @@ import {
 import type { DbQueryRequest } from '../../../types/db-query';
 import { NAMED_QUERIES } from '../../../server/named-queries';
 import { logImpersonatedAction, sqlActivity } from '../../../server/impersonation';
+import { checkDbRequest, checkNamedQuery } from '../../../server/module-permissions';
 
 // Structured actions that change data, for the impersonation activity log.
 function writeActivityOf(action: unknown): 'add' | 'edit' | 'delete' | null {
@@ -58,6 +59,10 @@ export async function POST(req: NextRequest) {
     const invalid = named.validate?.(params);
     if (invalid) {
       return NextResponse.json({ data: null, error: { message: invalid } }, { status: 400 });
+    }
+    const limited = checkNamedQuery(user, body.queryName, params);
+    if (limited) {
+      return NextResponse.json({ data: null, error: { message: limited } }, { status: 403 });
     }
 
     const result = await withUserContext(user.id, async (client) => {
@@ -163,6 +168,11 @@ export async function POST(req: NextRequest) {
         { data: null, error: { message: decision.message || 'Forbidden' } },
         { status: decision.status || 403 }
       );
+    }
+    // Custom role limits (Superadmin > Roles).
+    const limited = checkDbRequest(user, body);
+    if (limited) {
+      return NextResponse.json({ data: null, error: { message: limited } }, { status: 403 });
     }
   }
 

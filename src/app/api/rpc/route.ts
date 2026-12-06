@@ -3,6 +3,7 @@ import { getBearerToken, verifyToken } from '../../../server/auth';
 import { withUserContext } from '../../../server/db';
 import { executeRpc } from '../../../server/query-executor';
 import { logImpersonatedAction } from '../../../server/impersonation';
+import { checkRpc } from '../../../server/module-permissions';
 
 export async function POST(req: NextRequest) {
   const token = getBearerToken(req.headers.get('authorization'));
@@ -15,6 +16,10 @@ export async function POST(req: NextRequest) {
   // Removing a teacher is superadmin work in the app (Teachers page).
   if (fn === 'admin_delete_teacher_account' && user.role !== 'superadmin') {
     return NextResponse.json({ data: null, error: { message: 'Forbidden' } }, { status: 403 });
+  }
+  const limited = checkRpc(user, fn);
+  if (limited) {
+    return NextResponse.json({ data: null, error: { message: limited } }, { status: 403 });
   }
   const result = await withUserContext(user.id, (client) => executeRpc(client, fn, args ?? {}, user.id));
   const rpcActivity = fn === 'approve_registration_application' ? 'add'
