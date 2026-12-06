@@ -1531,7 +1531,7 @@ export const api = {
       const rows = (data || []) as any[];
 
       const relevant = rows.filter(ann => {
-        if (role === 'admin') return true;
+        if (role === 'admin' || role === 'superadmin') return true;
         if (role === 'teacher') {
           return (
             ann.audience === 'all' ||
