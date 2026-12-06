@@ -106,7 +106,14 @@ export async function POST(
   if (action === 'session' || action === 'user') {
     const token = getBearerToken(req.headers.get('authorization'));
     if (!token) return NextResponse.json({ data: { session: null, user: null }, error: null });
-    const user = await verifyToken(token);
+    let user;
+    try {
+      user = await verifyToken(token);
+    } catch (e) {
+      // Database unreachable: not the same as signed out (the app keeps the session).
+      console.error('[auth/session] check failed:', e instanceof Error ? e.message : e);
+      return NextResponse.json({ data: null, error: { message: 'Session check failed' } }, { status: 503 });
+    }
     if (!user) return NextResponse.json({ data: { session: null, user: null }, error: null });
     return NextResponse.json({
       data: {
