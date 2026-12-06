@@ -99,7 +99,7 @@ export const AdminClasses: React.FC = () => {
       const now = new Date();
       const [enrs, statuses] = await Promise.all([
         api.classes.getEnrollments(cls.id),
-        api.classes.getMonthInvoiceStatuses(cls.id, now.getMonth() + 1, now.getFullYear()),
+        api.classes.getMonthInvoiceStatuses(cls.id, now.getMonth() + 1, now.getFullYear()).catch(() => ({} as Record<string, string>)),
       ]);
       setViewEnrollments(enrs);
       setViewStatuses(statuses);

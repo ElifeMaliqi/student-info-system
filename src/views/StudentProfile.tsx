@@ -77,6 +77,10 @@ export default function StudentProfile() {
   const isPrivileged = user?.role === 'admin' || user?.role === 'superadmin';
   const notesFor = useRecordNotes(['student'], isPrivileged);
   const { isOverridden: permOverridden, canUpdate: canEdit } = useModulePermissions('users');
+  // Modules turned off in their role (Superadmin > Roles): those cards are hidden.
+  const financeOff = useModulePermissions('finance').isDeactivated;
+  const attendanceOff = useModulePermissions('attendance').isDeactivated;
+  const gradesOff = useModulePermissions('grades').isDeactivated;
   // Optional admin note for the archive / transfer popup; fresh each time one opens.
   const [note, setNote] = useState<NoteValue>(EMPTY_NOTE);
   useEffect(() => { setNote(EMPTY_NOTE); }, [archiveConfirm, transferOpen]);
@@ -91,8 +95,8 @@ export default function StudentProfile() {
         setStudent(profile);
 
         const [grades, attRecords, enrollments] = await Promise.all([
-          api.gradeTables.getForStudent(id),
-          api.classAttendance.getForStudent(id),
+          api.gradeTables.getForStudent(id).catch(() => []),
+          api.classAttendance.getForStudent(id).catch(() => []),
           loadClassEnrollments(id),
         ]);
         setProjectGrades(grades);
@@ -192,7 +196,7 @@ export default function StudentProfile() {
       const toName = transferClasses.find(c => c.id === transferTo)?.title || '';
       await saveNote('academics', `Student transferred – ${student.name}: ${fromName} → ${toName}`, note, { type: 'student', id: student.id });
       const [attRecords, enrollments] = await Promise.all([
-        api.classAttendance.getForStudent(student.id),
+        api.classAttendance.getForStudent(student.id).catch(() => []),
         loadClassEnrollments(student.id),
       ]);
       setAttendanceRecords(attRecords);
@@ -241,7 +245,7 @@ export default function StudentProfile() {
                 {t('profile.edit')}
               </button>
             )}
-            {classEnrollments.length > 0 && (
+            {classEnrollments.length > 0 && (!permOverridden || canEdit) && (
               <button
                 onClick={openTransfer}
                 className="px-4 py-2 rounded-xl border border-white/10 text-sm font-medium hover:bg-white/5 transition-colors flex items-center gap-2"
@@ -250,13 +254,15 @@ export default function StudentProfile() {
                 Transfer Student
               </button>
             )}
-            <button
-              onClick={() => setArchiveConfirm(true)}
-              className="px-4 py-2 rounded-xl border border-red-500/30 text-sm font-medium text-red-400 hover:bg-red-500/10 transition-colors flex items-center gap-2"
-            >
-              <Archive className="w-4 h-4" />
-              Archive
-            </button>
+            {(!permOverridden || canEdit) && (
+              <button
+                onClick={() => setArchiveConfirm(true)}
+                className="px-4 py-2 rounded-xl border border-red-500/30 text-sm font-medium text-red-400 hover:bg-red-500/10 transition-colors flex items-center gap-2"
+              >
+                <Archive className="w-4 h-4" />
+                Archive
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -340,7 +346,7 @@ export default function StudentProfile() {
           </div>
 
           {/* Attendance Breakdown */}
-          <div className="glass-card rounded-3xl p-6">
+          {!attendanceOff && <div className="glass-card rounded-3xl p-6">
             <h2 className="font-display text-lg font-medium mb-4 flex items-center gap-2">
               <BarChart2 className="w-5 h-5 text-[#fc0ce4]" />
               Attendance
@@ -399,10 +405,10 @@ export default function StudentProfile() {
                 </div>
               </>
             )}
-          </div>
+          </div>}
 
           {/* Final Project Grades */}
-          <div className="glass-card rounded-3xl p-6">
+          {!gradesOff && <div className="glass-card rounded-3xl p-6">
             <h2 className="font-display text-lg font-medium mb-4 flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-[#fc0ce4]" />
               Final Project Grades
@@ -456,13 +462,13 @@ export default function StudentProfile() {
                 ))}
               </div>
             )}
-          </div>
+          </div>}
         </div>
 
         {/* Sidebar */}
         <div className="space-y-6">
           {/* Payment Status - This Month */}
-          <div className="glass-card rounded-3xl p-6">
+          {!financeOff && <div className="glass-card rounded-3xl p-6">
             <h2 className="font-display text-lg font-medium mb-4 flex items-center gap-2">
               <CreditCard className="w-5 h-5 text-amber-400" />
               Payment Status
@@ -500,7 +506,7 @@ export default function StudentProfile() {
                 </span>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Quick Stats */}
           <div className="glass-card rounded-3xl p-6">
@@ -517,18 +523,18 @@ export default function StudentProfile() {
                 <span className="text-sm text-white/60">Classes</span>
                 <span className="text-sm font-medium text-white">{classEnrollments.length}</span>
               </div>
-              <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.04] border border-white/8">
+              {!attendanceOff && <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.04] border border-white/8">
                 <span className="text-sm text-white/60">Attendance</span>
                 <span className={`text-sm font-medium ${attPct !== null ? (attPct >= 75 ? 'text-emerald-400' : attPct >= 50 ? 'text-amber-400' : 'text-red-400') : 'text-white/30'}`}>
                   {attPct !== null ? `${attPct}%` : 'N/A'}
                 </span>
-              </div>
-              <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.04] border border-white/8">
+              </div>}
+              {!gradesOff && <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.04] border border-white/8">
                 <span className="text-sm text-white/60">Pass Rate</span>
                 <span className="text-sm font-medium text-white">
                   {projectGrades.length > 0 ? `${Math.round((passedCount / projectGrades.length) * 100)}%` : 'N/A'}
                 </span>
-              </div>
+              </div>}
             </div>
           </div>
         </div>

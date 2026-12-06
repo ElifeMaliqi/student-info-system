@@ -291,7 +291,10 @@ interface StudentRow { id: string; name: string; avatar: string; }
 // ── Main component ─────────────────────────────────────────────────────────────
 
 export default function AdminCalendar() {
-  const { isOverridden: permOverridden, canCreate } = useModulePermissions('calendar');
+  const { isOverridden: permOverridden, canCreate, canUpdate, canDelete } = useModulePermissions('calendar');
+  // Marking attendance here follows the Attendance module of their role.
+  const attPerm = useModulePermissions('attendance');
+  const canMarkAttendance = !attPerm.isOverridden || attPerm.canUpdate;
   const today = useMemo(() => new Date(), []);
 
   // ── View state ────────────────────────────────────────────────────────────
@@ -499,7 +502,8 @@ export default function AdminCalendar() {
     try {
       const [students, attendance] = await Promise.all([
         api.classAttendance.getStudentsForClass(cls.classId),
-        api.classAttendance.getForClassDate(cls.classId, attDate),
+        // Not readable when Attendance is off in their role: still list the students.
+        api.classAttendance.getForClassDate(cls.classId, attDate).catch(() => ({})),
       ]);
       setDetailStudents(students);
       setDetailAttendance(attendance as Record<string, string>);
@@ -1067,7 +1071,7 @@ export default function AdminCalendar() {
                                 <p className="flex-1 text-sm text-white/70 truncate">{s.name}</p>
                                 {attSaving[s.id] ? (
                                   <Loader2 className="w-4 h-4 animate-spin text-white/30 shrink-0" />
-                                ) : (
+                                ) : canMarkAttendance && (
                                   <div className="flex gap-1.5 shrink-0">
                                     {([
                                       { st: 'present', Icon: Check, label: t('status.present'), on: 'bg-emerald-500/25 text-emerald-400 border-emerald-500/40', hover: 'hover:bg-emerald-500/15 hover:text-emerald-400' },
@@ -1096,7 +1100,7 @@ export default function AdminCalendar() {
 
                       {/* Actions */}
                       <div className="pt-2 border-t border-white/5 space-y-3">
-                        {!rescheduleMode && !confirmCancel && (
+                        {!rescheduleMode && !confirmCancel && (!permOverridden || canUpdate) && (
                           <div className="flex gap-2">
                             <button
                               onClick={() => setRescheduleMode(true)}
@@ -1315,7 +1319,7 @@ export default function AdminCalendar() {
                                       </div>
                                     </div>
                                   </div>
-                                ) : (
+                                ) : (!permOverridden || canUpdate) && (
                                   /* Bulk action buttons */
                                   <div className="flex gap-2 px-3 pb-3">
                                     <button
@@ -1798,7 +1802,7 @@ export default function AdminCalendar() {
                 );
               })()}
 
-              {user && selEvent.created_by === user.id && (
+              {user && selEvent.created_by === user.id && (!permOverridden || canDelete) && (
                 <div className="pt-2 border-t border-white/5 flex justify-end">
                   <button onClick={() => void deleteEvent()} disabled={deleting}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-red-400 hover:bg-red-400/10 border border-transparent hover:border-red-400/20 disabled:opacity-50 transition-all">

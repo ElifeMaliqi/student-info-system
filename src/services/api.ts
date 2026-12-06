@@ -397,7 +397,9 @@ export const api = {
     // Same rule as invoice sync: the student's custom price, else the price for their age, else the default.
     getPricing: async (): Promise<{ defaultAmount: number; agePrices: AgePrice[]; customAmounts: Record<string, number> }> => {
       const settings = await api.finance.getSettings();
-      const { data: overrides } = await supabase.from('student_invoice_overrides').select('student_id, custom_amount');
+      const { data: overrides, error: overridesError } = await supabase.from('student_invoice_overrides').select('student_id, custom_amount');
+      // Not readable (e.g. Finance is off in their role): no price rather than a made-up one.
+      if (overridesError) throw new Error(overridesError.message);
       const customAmounts: Record<string, number> = {};
       for (const o of (overrides || []) as any[]) {
         if (o.custom_amount != null) customAmounts[o.student_id] = parseFloat(o.custom_amount);

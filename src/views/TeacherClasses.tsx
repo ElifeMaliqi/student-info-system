@@ -9,7 +9,7 @@ import {
   StickyNote, Pencil, Check, AlertCircle, ClipboardList,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { useUser } from '../context/UserContext';
+import { useUser, useModulePermissions } from '../context/UserContext';
 import { api } from '../services/api';
 import type { GradeTable } from '../types';
 
@@ -45,6 +45,7 @@ type Tab = 'students' | 'projects' | 'attendance';
 export default function TeacherClasses() {
   const { t } = useLanguage();
   const { user } = useUser();
+  const { isOverridden: gradesOverridden, canUpdate: canGrade } = useModulePermissions('grades');
 
   // --- List state ---
   const [classes, setClasses]       = useState<MyClass[]>([]);
@@ -103,9 +104,9 @@ export default function TeacherClasses() {
 
     Promise.all([
       api.teacher.getClassStudents(user.id),
-      api.gradeTables.getForClass(selected.id),
-      api.classAttendance.getSessionsForClass(selected.id),
-      api.classAttendance.getSummaryForTeacher(user.id),
+      api.gradeTables.getForClass(selected.id).catch(() => []),
+      api.classAttendance.getSessionsForClass(selected.id).catch(() => []),
+      api.classAttendance.getSummaryForTeacher(user.id).catch(() => ({})),
       api.teacher.getStudentNotes(user.id),
     ])
       .then(([allStudents, classTables, classAtt, attSummary, teacherNotes]) => {
@@ -401,7 +402,7 @@ export default function TeacherClasses() {
                                   <span>
                                     {entry.passed === true && <span className="text-emerald-400 font-medium">Passed · {entry.totalPoints} pts</span>}
                                     {entry.passed === false && <span className="text-red-400 font-medium">Failed · {entry.totalPoints} pts</span>}
-                                    {entry.passed == null && (
+                                    {entry.passed == null && (!gradesOverridden || canGrade) && (
                                       <button
                                         onClick={() => openGrading(entry.id, entry.studentName)}
                                         className="px-2.5 py-1 rounded-lg bg-[#fc0ce4]/10 text-[#fc0ce4] border border-[#fc0ce4]/20 hover:bg-[#fc0ce4]/20 transition-colors font-medium"

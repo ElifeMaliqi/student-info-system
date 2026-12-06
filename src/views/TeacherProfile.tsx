@@ -58,8 +58,8 @@ export default function TeacherProfile() {
       const year = now.getFullYear();
       const [enrs, statuses, attendance] = await Promise.all([
         api.classes.getEnrollments(cls.id),
-        api.classes.getMonthInvoiceStatuses(cls.id, month, year),
-        api.classes.getMonthAttendance(cls.id, month, year),
+        api.classes.getMonthInvoiceStatuses(cls.id, month, year).catch(() => ({} as Record<string, string>)),
+        api.classes.getMonthAttendance(cls.id, month, year).catch(() => ({ markedDays: 0, attended: {} as Record<string, number> })),
       ]);
       setViewEnrollments(enrs);
       setViewStatuses(statuses);

@@ -7,6 +7,7 @@ import {
   Loader2, CheckCircle2, XCircle, AlertCircle,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useModulePermissions } from '../context/UserContext';
 import type { CalendarEvent } from '../types';
 
 const CLASS_COLOR = '#10b981';
@@ -76,6 +77,9 @@ export function ClassAttendanceModal({ event, viewerRole, viewerUserId, onClose 
   const [saving, setSaving]         = useState<Record<string, boolean>>({});
   const [loading, setLoading]       = useState(true);
   const [error,   setError]         = useState('');
+  // A role can turn off marking attendance (Superadmin > Roles).
+  const { isOverridden: attOverridden, canUpdate: attCanUpdate } = useModulePermissions('attendance');
+  const canMark = viewerRole === 'teacher' && (!attOverridden || attCanUpdate);
 
   useEffect(() => { void load(); }, [classId, date]);
 
@@ -85,7 +89,8 @@ export function ClassAttendanceModal({ event, viewerRole, viewerUserId, onClose 
     try {
       const [studs, existing] = await Promise.all([
         api.classAttendance.getStudentsForClass(classId),
-        api.classAttendance.getForClassDate(classId, date),
+        // Not readable when Attendance is off in their role: still list the students.
+        api.classAttendance.getForClassDate(classId, date).catch(() => ({} as Record<string, AttStatus>)),
       ]);
       setStudents(studs);
       setMarks(existing);
@@ -270,7 +275,7 @@ export function ClassAttendanceModal({ event, viewerRole, viewerUserId, onClose 
 
                         {isSaving ? (
                           <Loader2 className="w-4 h-4 animate-spin text-white/30 shrink-0" />
-                        ) : viewerRole === 'teacher' ? (
+                        ) : canMark ? (
                           /* Marking buttons */
                           <div className="flex gap-1.5 shrink-0">
                             <button

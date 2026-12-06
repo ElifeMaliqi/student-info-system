@@ -54,7 +54,7 @@ export default function Attendance() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   // Excel import
-  const canImport = ['admin', 'superadmin', 'teacher'].includes(user?.role ?? '');
+  const canImport = ['admin', 'superadmin', 'teacher'].includes(user?.role ?? '') && (!permOverridden || canUpdate);
   const [showImport, setShowImport]       = useState(false);
   const [impClasses, setImpClasses]       = useState<{ id: string; title: string; teacher_id: string | null }[]>([]);
   const [impClassId, setImpClassId]       = useState('');
