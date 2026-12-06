@@ -8,7 +8,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useModulePermissions, useUser } from '../context/UserContext';
 import { api } from '../services/api';
 import { TeacherOverview } from '../types';
-import { NoteField, EMPTY_NOTE, saveNote, useConfirm, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 
 // Same bands as the Students page, so attendance colours mean the same everywhere.
 const tone = (rate: number) => (rate >= 75 ? 0 : rate >= 50 ? 1 : 2);
@@ -29,6 +29,9 @@ export default function Teachers() {
   const { isOverridden: permOverridden, canUpdate: canEdit, canDelete: canRemove } = useModulePermissions('users');
   // Only superadmins may edit or remove teachers; admins get a read-only list.
   const isPrivileged = user?.role === 'superadmin';
+  // Admins and superadmins see notes written about a teacher.
+  const canSeeNotes = user?.role === 'admin' || user?.role === 'superadmin';
+  const notesFor = useRecordNotes(['teacher', 'account'], canSeeNotes);
 
   const [teachers, setTeachers] = useState<TeacherOverview[]>([]);
   const [loading, setLoading] = useState(true);
@@ -86,7 +89,7 @@ export default function Teachers() {
         phone: editForm.phone.trim() || undefined,
       });
       await api.users.assignClassesToTeacher(editing.id, addedClasses.map(c => c.id));
-      await saveNote('people', `Teacher edited – ${editForm.firstName.trim()} ${editForm.lastName.trim()}${addedClasses.length ? ` (classes assigned: ${addedClasses.map(c => c.title).join(', ')})` : ''}`, note);
+      await saveNote('people', `Teacher edited – ${editForm.firstName.trim()} ${editForm.lastName.trim()}${addedClasses.length ? ` (classes assigned: ${addedClasses.map(c => c.title).join(', ')})` : ''}`, note, { type: 'teacher', id: editing.id });
       setEditing(null);
       await loadTeachers();
     } catch (err) {
@@ -146,7 +149,7 @@ export default function Teachers() {
                   <th className="pb-3 font-medium">{t('teachers.col_hours')}</th>
                   <th className="pb-3 font-medium">{t('teachers.col_attendance')}</th>
                   <th className="pb-3 font-medium">{t('teachers.col_contact')}</th>
-                  {isPrivileged && <th className="pb-3 font-medium">{t('teachers.col_action')}</th>}
+                  {(isPrivileged || canSeeNotes) && <th className="pb-3 font-medium">{t('teachers.col_action')}</th>}
                 </tr>
               </thead>
               <tbody className="text-sm">
@@ -186,9 +189,10 @@ export default function Teachers() {
                         </a>
                       ) : <span className="text-white/30">–</span>}
                     </td>
-                    {isPrivileged && <td className="py-4 pr-2" onClick={(e) => e.stopPropagation()}>
+                    {(isPrivileged || canSeeNotes) && <td className="py-4 pr-2" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center gap-2">
-                        {(!permOverridden || canEdit) && (
+                        <RecordNotesButton notes={[...notesFor('teacher', teacher.id), ...notesFor('account', teacher.email?.toLowerCase())]} />
+                        {isPrivileged && (!permOverridden || canEdit) && (
                           <button
                             onClick={() => handleEditOpen(teacher)}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs border border-white/10 hover:bg-white/5 transition-colors"
@@ -198,7 +202,7 @@ export default function Teachers() {
                             {t('teachers.edit')}
                           </button>
                         )}
-                        {(!permOverridden || canRemove) && (
+                        {isPrivileged && (!permOverridden || canRemove) && (
                           <button
                             onClick={() => void handleRemove(teacher)}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs border border-red-500/25 text-red-300 hover:bg-red-500/10 transition-colors"

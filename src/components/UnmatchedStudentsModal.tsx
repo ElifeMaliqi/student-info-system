@@ -98,7 +98,7 @@ export function UnmatchedStudentsModal({ students, context, classId, onClose, on
           try { await api.classes.enrollStudent(classId, created.id); } catch { /* non-critical */ }
         }
       }
-      await saveNote('people', `Student added from ${context} import – ${r.firstName.trim()} ${r.lastName.trim()}`, note);
+      await saveNote('people', `Student added from ${context} import – ${r.firstName.trim()} ${r.lastName.trim()}`, note, { type: 'student', id: created?.id });
       patch(idx, { saving: false, status: 'added' });
       setExpanded(null);
     } catch (e) {
@@ -114,7 +114,7 @@ export function UnmatchedStudentsModal({ students, context, classId, onClose, on
     patch(idx, { saving: true, error: '' });
     try {
       await api.finance.unarchiveStudent(r.student.studentId);
-      await saveNote('people', `Student unarchived from ${context} import – ${r.student.name}`, unarchiveNote);
+      await saveNote('people', `Student unarchived from ${context} import – ${r.student.name}`, unarchiveNote, { type: 'student', id: r.student.studentId });
       patch(idx, { saving: false, status: 'added' });
     } catch (e) {
       patch(idx, { saving: false, error: e instanceof Error ? e.message : 'Failed to unarchive student' });

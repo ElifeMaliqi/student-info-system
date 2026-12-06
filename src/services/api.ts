@@ -543,7 +543,7 @@ export const api = {
       studentEmail?: string;
       studentPhone?: string;
       className?: string;
-    }): Promise<void> => {
+    }): Promise<string> => {
       const invoiceId = api.finance._generateInvoiceId(params.year, params.month);
       // Like auto-generated invoices, amount is the final price after discount.
       const finalAmount = Math.round(params.amount * (1 - (params.discountPercent ?? 0) / 100) * 100) / 100;
@@ -601,6 +601,7 @@ export const api = {
           mode: 'created',
         }).catch((smsErr: unknown) => console.warn('Invoice SMS failed:', smsErr));
       }
+      return invoiceId;
     },
 
     /** Import a payment-confirmation .docx → a new paid (class-less) invoice.
@@ -1432,9 +1433,16 @@ export const api = {
   },
 
   notes: {
-    /** Notes visible to the signed-in admin/superadmin. `others` drops the caller's own notes (nav bell). */
-    getAll: async (others = false): Promise<AdminNote[]> => {
-      const res = await fetch(`/api/notes${others ? '?others=1' : ''}`, { headers: getAuthHeaders() });
+    /**
+     * Notes visible to the signed-in admin/superadmin. `others` drops the caller's own notes (nav bell).
+     * `recordTypes` keeps only notes linked to records of those types (shown next to the record).
+     */
+    getAll: async (others = false, recordTypes: string[] = []): Promise<AdminNote[]> => {
+      const params = new URLSearchParams();
+      if (others) params.set('others', '1');
+      if (recordTypes.length) params.set('recordType', recordTypes.join(','));
+      const qs = params.toString();
+      const res = await fetch(`/api/notes${qs ? `?${qs}` : ''}`, { headers: getAuthHeaders() });
       const json = await res.json().catch(() => []);
       if (!res.ok) throw new Error(json.error || 'Failed to load notes');
       return (json as any[]).map(n => ({
@@ -1447,16 +1455,23 @@ export const api = {
         isPrivate: n.is_private,
         date: formatDate(n.created_at),
         createdAt: n.created_at,
+        recordType: n.record_type ?? null,
+        recordIds: Array.isArray(n.record_ids) ? n.record_ids : [],
       }));
     },
 
     /** Saves a note for an action. Does nothing when the note is empty. */
-    create: async (area: string, action: string, note: { text: string; isPrivate: boolean }): Promise<void> => {
+    create: async (
+      area: string,
+      action: string,
+      note: { text: string; isPrivate: boolean },
+      record?: { type: string; ids: string[] } | null,
+    ): Promise<void> => {
       if (!note.text.trim()) return;
       const res = await fetch('/api/notes', {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ area, action, note: note.text, isPrivate: note.isPrivate }),
+        body: JSON.stringify({ area, action, note: note.text, isPrivate: note.isPrivate, recordType: record?.type, recordIds: record?.ids }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Failed to save note');
@@ -2537,7 +2552,7 @@ export const api = {
       idDocumentUrl?: string;
       age?: number | null;
       dateOfBirth?: string | null;
-    }): Promise<void> => {
+    }): Promise<string> => {
       if (!enrollData.program) throw new Error('Degree is required.');
       if (!enrollData.classId) throw new Error('Class is required.');
       enrollData = { ...enrollData, email: enrollData.email.trim().toLowerCase() };
@@ -2657,6 +2672,7 @@ export const api = {
         .from('class_enrollments')
         .insert([{ class_id: enrollData.classId, student_id: createdUserId, status: 'active' }]);
       if (enrollError) throw new Error(enrollError.message);
+      return createdUserId;
     }
   },
 

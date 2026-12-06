@@ -15,7 +15,7 @@ import type { CalendarEvent } from '../types';
 import { ClassAttendanceModal } from '../components/ClassAttendanceModal';
 import { UnmatchedStudentsModal, type UnmatchedStudent } from '../components/UnmatchedStudentsModal';
 import { exportCsv } from '../utils/csv';
-import { NoteField, EMPTY_NOTE, saveNote, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 
 const MONTH_KEYS = ['jan','feb','mar','apr','may_s','jun','jul','aug','sep','oct','nov','dec'] as const;
 
@@ -66,6 +66,7 @@ export default function Attendance() {
   const [unmatched, setUnmatched]         = useState<UnmatchedStudent[] | null>(null);
   const [importIgnore, setImportIgnore]   = useState<Set<string>>(new Set());
   const isPrivileged = user?.role === 'admin' || user?.role === 'superadmin';
+  const notesFor = useRecordNotes(['attendance_import'], isPrivileged);
   const [note, setNote]                   = useState<NoteValue>(EMPTY_NOTE);
 
   function reloadSessions() {
@@ -106,7 +107,7 @@ export default function Attendance() {
     try {
       const res = await api.classAttendance.importFromExcel(impClassId, impYear, impFile);
       const className = impClasses.find(c => c.id === impClassId)?.title || '';
-      await saveNote('academics', `Attendance imported – ${className} ${impYear}${res.monthsDetected.length ? ` (${res.monthsDetected.join(', ')})` : ''}`, note);
+      await saveNote('academics', `Attendance imported – ${className} ${impYear}${res.monthsDetected.length ? ` (${res.monthsDetected.join(', ')})` : ''}`, note, { type: 'attendance_import', id: impClassId });
       setNote(EMPTY_NOTE);
       setImportResult(res);
       reloadSessions();
@@ -295,6 +296,10 @@ export default function Attendance() {
         <div className="flex items-center justify-between mb-5 shrink-0">
           <h2 className="font-display text-lg font-medium">{t('attendance.overview')}</h2>
           <div className="flex items-center gap-2">
+          <RecordNotesButton
+            notes={notesFor('attendance_import', '*')}
+            className="px-4 py-2 rounded-xl border border-[#949ce4]/30 text-sm font-medium text-[#949ce4] hover:bg-[#949ce4]/10 transition-colors flex items-center gap-2"
+          />
           {canImport && (
             <button
               onClick={openImport}

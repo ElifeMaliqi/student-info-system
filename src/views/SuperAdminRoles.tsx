@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Edit2, LockKeyhole, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { api } from '../services/api';
 import { SystemRole } from '../types';
-import { NoteField, EMPTY_NOTE, saveNote, useConfirm, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 
 interface RoleFormData {
   name: string;
@@ -27,6 +27,7 @@ const AVAILABLE_MODULES = [
 const AVAILABLE_ACTIONS = ['read', 'create', 'update', 'delete'];
 
 export const SuperAdminRoles: React.FC = () => {
+  const notesFor = useRecordNotes(['role']);
   const [roles, setRoles] = useState<SystemRole[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -116,7 +117,7 @@ export const SuperAdminRoles: React.FC = () => {
 
       try { const bc = new BroadcastChannel('sis_permissions_update'); bc.postMessage({ type: 'role_updated' }); bc.close(); } catch {}
 
-      await saveNote('system', `Role ${editingRole ? 'updated' : 'created'} – ${formData.name.trim()}`, note);
+      await saveNote('system', `Role ${editingRole ? 'updated' : 'created'} – ${formData.name.trim()}`, note, { type: 'role', id: roleId });
       setSuccess(`Role ${editingRole ? 'updated' : 'created'} successfully`);
       handleCloseModal();
       await loadRoles();
@@ -243,6 +244,11 @@ export const SuperAdminRoles: React.FC = () => {
                   )}
                 </div>
 
+                <div className="flex gap-2">
+                  <RecordNotesButton
+                    notes={notesFor('role', role.id)}
+                    className="p-2 rounded-xl border border-[#949ce4]/25 text-[#949ce4] hover:bg-[#949ce4]/10 transition-colors flex items-center gap-1.5 text-xs font-medium"
+                  />
                 {!role.isSystemRole && (
                   <div className="flex gap-2">
                     <button
@@ -261,6 +267,7 @@ export const SuperAdminRoles: React.FC = () => {
                     </button>
                   </div>
                 )}
+                </div>
               </div>
             </div>
           );

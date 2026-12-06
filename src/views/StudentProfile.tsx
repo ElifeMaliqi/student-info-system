@@ -7,7 +7,7 @@ import { useRouter, useParams } from 'next/navigation';
 import { useLanguage } from '../context/LanguageContext';
 import { useUser, useModulePermissions } from '../context/UserContext';
 import { api } from '../services/api';
-import { NoteField, EMPTY_NOTE, saveNote, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 import { studentMonthlyPrice } from '../utils/age';
 
 interface ProjectGrade {
@@ -75,6 +75,7 @@ export default function StudentProfile() {
   const [transferring, setTransferring] = useState(false);
   const [transferError, setTransferError] = useState('');
   const isPrivileged = user?.role === 'admin' || user?.role === 'superadmin';
+  const notesFor = useRecordNotes(['student'], isPrivileged);
   const { isOverridden: permOverridden, canUpdate: canEdit } = useModulePermissions('users');
   // Optional admin note for the archive / transfer popup; fresh each time one opens.
   const [note, setNote] = useState<NoteValue>(EMPTY_NOTE);
@@ -161,7 +162,7 @@ export default function StudentProfile() {
     setArchiving(true);
     try {
       await api.finance.archiveStudent(student.id);
-      await saveNote('people', `Student archived – ${student.name}`, note);
+      await saveNote('people', `Student archived – ${student.name}`, note, { type: 'student', id: student.id });
       router.push('/students');
     } catch (err) {
       console.error(err);
@@ -189,7 +190,7 @@ export default function StudentProfile() {
       await api.classes.transferStudent(student.id, transferFrom, transferTo);
       const fromName = classEnrollments.find(c => c.classId === transferFrom)?.className || '';
       const toName = transferClasses.find(c => c.id === transferTo)?.title || '';
-      await saveNote('academics', `Student transferred – ${student.name}: ${fromName} → ${toName}`, note);
+      await saveNote('academics', `Student transferred – ${student.name}: ${fromName} → ${toName}`, note, { type: 'student', id: student.id });
       const [attRecords, enrollments] = await Promise.all([
         api.classAttendance.getForStudent(student.id),
         loadClassEnrollments(student.id),
@@ -227,6 +228,10 @@ export default function StudentProfile() {
         </button>
         {!isTeacher && (
           <div className="flex items-center gap-2">
+            <RecordNotesButton
+              notes={notesFor('student', student.id)}
+              className="px-4 py-2 rounded-xl border border-[#949ce4]/30 text-sm font-medium text-[#949ce4] hover:bg-[#949ce4]/10 transition-colors flex items-center gap-2"
+            />
             {isPrivileged && (!permOverridden || canEdit) && (
               <button
                 onClick={() => router.push(`/students?edit=${id}`)}

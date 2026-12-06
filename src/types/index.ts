@@ -159,6 +159,8 @@ export interface AdminNote {
   isPrivate: boolean;
   date: string;
   createdAt: string;
+  recordType: string | null;
+  recordIds: string[];
 }
 
 export interface AttendanceRecord {

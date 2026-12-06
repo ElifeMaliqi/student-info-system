@@ -81,7 +81,7 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
     setStaffError('');
     try {
       await api.users.create(email.trim().toLowerCase(), firstName.trim(), lastName.trim(), accountRole, password);
-      await saveNote('people', `${accountRole === 'teacher' ? 'Teacher' : 'Admin'} account created – ${firstName.trim()} ${lastName.trim()}`, staffNote);
+      await saveNote('people', `${accountRole === 'teacher' ? 'Teacher' : 'Admin'} account created – ${firstName.trim()} ${lastName.trim()}`, staffNote, { type: 'account', id: email.trim().toLowerCase() });
       setStaffNote(EMPTY_NOTE);
       setStaffSuccess(`${accountRole === 'teacher' ? 'Teacher' : 'Admin'} account created. Temporary password: ${password}`);
     } catch (e: any) {

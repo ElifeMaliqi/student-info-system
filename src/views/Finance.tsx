@@ -15,7 +15,7 @@ import { Invoice, InvoiceSettings, SettingsStudent } from '../types';
 import { playPopSound } from '../utils/sound';
 import { exportCsv } from '../utils/csv';
 import { UnmatchedStudentsModal, type UnmatchedStudent } from '../components/UnmatchedStudentsModal';
-import { NoteField, EMPTY_NOTE, saveNote, useConfirm, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 
 type StatusFilter = 'all' | 'paid' | 'partial' | 'not_paid' | 'overdue';
 
@@ -55,6 +55,7 @@ export default function Finance() {
 
   // Only admins/superadmins may import payment documents.
   const canImportDocs = user?.role === 'admin' || user?.role === 'superadmin';
+  const notesFor = useRecordNotes(['invoice', 'student'], user?.role === 'admin' || user?.role === 'superadmin');
   // Admins don't get Invoice Settings or the totals cards; superadmins do.
   const isAdmin = user?.role === 'admin';
 
@@ -223,7 +224,7 @@ export default function Finance() {
     setArchivingStudentId(studentId);
     try {
       await api.finance.archiveStudent(studentId);
-      await saveNote('finance', `Student archived – ${studentName}`, archiveNote);
+      await saveNote('finance', `Student archived – ${studentName}`, archiveNote, { type: 'student', id: studentId });
       playPopSound();
       const students = await api.finance.getStudentsForSettings();
       setSettingsStudents(students);
@@ -239,7 +240,7 @@ export default function Finance() {
     setRestoringDefaults(true);
     try {
       await api.finance.deleteOverrides(Array.from(selectedStudentIds));
-      await saveNote('finance', `Invoice settings restored to default – ${names}`, restoreNote);
+      await saveNote('finance', `Invoice settings restored to default – ${names}`, restoreNote, { type: 'student', id: Array.from(selectedStudentIds) });
       playPopSound();
       const students = await api.finance.getStudentsForSettings();
       setSettingsStudents(students);
@@ -393,7 +394,7 @@ export default function Finance() {
     setCreatingInvoice(true);
     setCreateInvoiceError('');
     try {
-      await api.finance.createManualInvoice({
+      const newInvoiceId = await api.finance.createManualInvoice({
         enrollmentId: selected.enrollmentId,
         studentId: selected.studentId,
         classId: selected.classId,
@@ -408,7 +409,7 @@ export default function Finance() {
         studentPhone: selected.studentPhone,
         className: selected.className,
       });
-      await saveNote('finance', `Invoice created – ${selected.studentName}: ${createForm.title}`, note);
+      await saveNote('finance', `Invoice created – ${selected.studentName}: ${createForm.title}`, note, { type: 'invoice', id: newInvoiceId });
       playPopSound();
       setShowCreateInvoice(false);
       await loadAll();
@@ -437,7 +438,7 @@ export default function Finance() {
     setImporting(true);
     setImportError('');
 
-    const created: { studentName: string; amount: number; month: number; year: number }[] = [];
+    const created: { studentName: string; invoiceId: string; amount: number; month: number; year: number }[] = [];
     const skipped: { fileName: string; studentName: string; month: number; year: number; existingInvoiceId: string }[] = [];
     const stillUnmatched: UnmatchedStudent[] = [];
     const stillPending: { file: File; names: string[] }[] = [];
@@ -447,7 +448,7 @@ export default function Finance() {
       try {
         const res = await api.finance.importInvoiceDoc(file);
         if (res.imported) {
-          created.push({ studentName: res.studentName, amount: res.amount, month: res.month, year: res.year });
+          created.push({ studentName: res.studentName, invoiceId: res.invoiceId, amount: res.amount, month: res.month, year: res.year });
         } else if ('duplicate' in res) {
           // Already imported for this student and month — nothing written. Not
           // queued for retry: re-running it would only be skipped again.
@@ -463,7 +464,7 @@ export default function Finance() {
     }
 
     if (created.length) {
-      await saveNote('finance', `Payment documents imported – ${created.length} paid invoice${created.length !== 1 ? 's' : ''} (${created.map(c => c.studentName).join(', ')})`, note);
+      await saveNote('finance', `Payment documents imported – ${created.length} paid invoice${created.length !== 1 ? 's' : ''} (${created.map(c => c.studentName).join(', ')})`, note, { type: 'invoice', id: created.map(c => c.invoiceId) });
       setNote(EMPTY_NOTE);
       playPopSound();
       await loadAll();
@@ -493,7 +494,7 @@ export default function Finance() {
     setChangingStatus(true);
     try {
       await api.finance.updateInvoice(statusInvoice.id, { status: newStatus });
-      await saveNote('finance', `Invoice marked ${newStatus.replace('_', ' ')} – ${statusInvoice.studentName}: ${statusInvoice.title}`, note);
+      await saveNote('finance', `Invoice marked ${newStatus.replace('_', ' ')} – ${statusInvoice.studentName}: ${statusInvoice.title}`, note, { type: 'invoice', id: statusInvoice.invoiceId || statusInvoice.id });
       setStatusInvoice(null);
       playPopSound();
       await loadAll();
@@ -520,7 +521,7 @@ export default function Finance() {
         title: editTitle || undefined,
         due_date: dueDateIso,
       });
-      await saveNote('finance', `Invoice edited – ${editInvoice.studentName}: ${editTitle || editInvoice.title}`, note);
+      await saveNote('finance', `Invoice edited – ${editInvoice.studentName}: ${editTitle || editInvoice.title}`, note, { type: 'invoice', id: editInvoice.invoiceId || editInvoice.id });
       setEditInvoice(null);
       playPopSound();
       await loadAll();
@@ -560,7 +561,7 @@ export default function Finance() {
         dueDay: parseInt(settingsForm.dueDay),
         titleTemplate: settingsForm.titleTemplate,
       });
-      await saveNote('finance', `Custom invoice settings saved – ${selected.map(s => s.studentName).join(', ')}`, note);
+      await saveNote('finance', `Custom invoice settings saved – ${selected.map(s => s.studentName).join(', ')}`, note, { type: 'student', id: selected.map(s => s.studentId) });
       playPopSound();
       // Refresh student list and go back to step 1 so the table reflects the update
       const students = await api.finance.getStudentsForSettings();
@@ -657,6 +658,11 @@ export default function Finance() {
                           )}
                         </td>
                         <td className="py-4" onClick={e => e.stopPropagation()}>
+                          <div className="flex items-center gap-2">
+                          <RecordNotesButton
+                            notes={notesFor('student', s.studentId)}
+                            className="p-2 rounded-xl bg-[#949ce4]/10 text-[#949ce4] hover:bg-[#949ce4]/20 transition-colors flex items-center gap-1.5 text-xs font-medium"
+                          />
                           <button
                             onClick={() => handleArchiveStudent(s.studentId, s.studentName)}
                             disabled={archivingStudentId === s.studentId}
@@ -665,6 +671,7 @@ export default function Finance() {
                           >
                             {archivingStudentId === s.studentId ? <Loader2 className="w-4 h-4 animate-spin" /> : <Archive className="w-4 h-4" />}
                           </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -900,6 +907,10 @@ export default function Finance() {
                       </td>
                       <td className="py-4 text-right">
                         <div className="flex items-center justify-end gap-1">
+                          <RecordNotesButton
+                            notes={notesFor('invoice', inv.invoiceId || inv.id)}
+                            className="p-2 hover:bg-[#949ce4]/10 rounded-lg transition-colors text-[#949ce4] flex items-center gap-1 text-xs font-medium"
+                          />
                           {(!permOverridden || canUpdate) && (
                             <button onClick={() => { setNote(EMPTY_NOTE); setEditInvoice(inv); setEditAmount(String(inv.amount)); setEditTitle(inv.title); setEditDueDate(inv.dueDate ? (() => { const d = inv.dueDate.slice(0, 10).split('-'); return `${d[2]}/${d[1]}/${d[0].slice(2)}`; })() : ''); }} className="p-2 hover:bg-white/10 rounded-lg transition-colors text-white/40 hover:text-white" title="Edit">
                               <Pencil className="w-4 h-4" />

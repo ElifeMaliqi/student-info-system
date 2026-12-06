@@ -18,7 +18,7 @@ import { api } from '../services/api';
 import { useModulePermissions, useUser } from '../context/UserContext';
 import { AgeInput } from '../components/AgeInput';
 import { ageFields, effectiveAge, priceForAge, studentMonthlyPrice, validateAgeInput, type Pricing } from '../utils/age';
-import { NoteField, EMPTY_NOTE, saveNote, useConfirm, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 
 type AdminStudent = {
   id: string;
@@ -112,6 +112,7 @@ export default function Students() {
   const { user } = useUser();
   // Only admins/superadmins may edit or delete student records.
   const isPrivileged = user?.role === 'admin' || user?.role === 'superadmin';
+  const notesFor = useRecordNotes(['student'], isPrivileged);
   // Only superadmins may change a student's monthly price; admins see it disabled.
   const isSuperadmin = user?.role === 'superadmin';
   const [view, setView] = useState<'list' | 'add' | 'success'>('list');
@@ -474,7 +475,7 @@ export default function Students() {
   // saves the remaining registration info so they land in the right tab (full
   // info → approved, missing degree/location/class → missing-info, inactive →
   // archived). The ID document is not required.
-  const createStudentFromRow = async (row: CsvStudentRow): Promise<void> => {
+  const createStudentFromRow = async (row: CsvStudentRow): Promise<string> => {
     const email = row.email.trim().toLowerCase();
     const result = await api.users.create(email, row.firstName.trim(), row.lastName.trim(), 'student', 'FMA#2026');
     if (!result?.id) throw new Error('Account not created');
@@ -517,6 +518,7 @@ export default function Students() {
         isArchived: isInactive,
       });
     } catch { /* non-critical */ }
+    return result.id;
   };
 
   const handleConfirmImport = async () => {
@@ -524,16 +526,17 @@ export default function Students() {
     setCsvCreating(true);
     const errors: string[] = [];
     let created = 0;
+    const createdIds: string[] = [];
     for (const row of csvReady) {
       try {
-        await createStudentFromRow(row);
+        createdIds.push(await createStudentFromRow(row));
         created++;
       } catch (e: any) {
         errors.push(`${row.email || `${row.firstName} ${row.lastName}`}: ${e.message}`);
       }
     }
     if (created > 0) {
-      await saveNote('people', `Students imported from CSV – ${created} created`, note);
+      await saveNote('people', `Students imported from CSV – ${created} created`, note, { type: 'student', id: createdIds });
       setNote(EMPTY_NOTE);
     }
     setCsvResult({ created, errors });
@@ -694,7 +697,7 @@ export default function Students() {
         ...toUnenroll.map(id => api.classes.unenrollStudent(id, editingStudent.id)),
       ]);
 
-      await saveNote('people', `Student edited – ${editForm.firstName.trim()} ${editForm.lastName.trim()}`, note);
+      await saveNote('people', `Student edited – ${editForm.firstName.trim()} ${editForm.lastName.trim()}`, note, { type: 'student', id: editingStudent.id });
       if (editReturnId) { closeEdit(); return; }
       setEditingStudent(null);
       await loadStudents();
@@ -832,7 +835,7 @@ export default function Students() {
     try {
       const idDocumentUrl = docFile ? await api.auth.uploadIdDocument(docFile) : undefined;
       const enrollAge = ageFields(form.age, form.dateOfBirth);
-      await api.registrations.adminEnroll({
+      const newStudentId = await api.registrations.adminEnroll({
         email:            form.email.trim().toLowerCase(),
         firstName:        form.firstName.trim(),
         lastName:         form.lastName.trim(),
@@ -846,7 +849,7 @@ export default function Students() {
         age:              enrollAge.age,
         dateOfBirth:      enrollAge.date_of_birth,
       });
-      await saveNote('people', `Student enrolled – ${form.firstName.trim()} ${form.lastName.trim()}`, note);
+      await saveNote('people', `Student enrolled – ${form.firstName.trim()} ${form.lastName.trim()}`, note, { type: 'student', id: newStudentId });
       setEnrolledName(`${form.firstName.trim()} ${form.lastName.trim()}`);
       setForm(BLANK_FORM);
       setDocFile(null);
@@ -1354,6 +1357,7 @@ export default function Students() {
                         </td>
                         <td className="py-4 pr-2" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center gap-2">
+                            <RecordNotesButton notes={notesFor('student', student.id)} />
                             {isPrivileged && (!permOverridden || canEdit) && (
                               <button
                                 onClick={() => handleEditOpen(student)}

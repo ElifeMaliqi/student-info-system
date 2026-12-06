@@ -9,7 +9,7 @@ import { api } from '../services/api';
 import { RegistrationApplication, Class, UserWithRole } from '../types';
 import { Skeleton } from '../components/Skeleton';
 import { effectiveAge } from '../utils/age';
-import { NoteField, EMPTY_NOTE, saveNote, useConfirm, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 import { supabase } from '../lib/supabase';
 
 const PAGE_SIZE = 25;
@@ -28,6 +28,7 @@ export default function RegistrationApplications() {
   // Admin accounts have no registration application, so the Admins tab (superadmin
   // only) lists their profiles instead. Loaded the first time the tab opens.
   const isSuperadmin = user?.role === 'superadmin';
+  const notesFor = useRecordNotes(['registration', 'account'], user?.role === 'admin' || isSuperadmin);
   const [admins, setAdmins] = useState<UserWithRole[] | null>(null);
   const [adminsError, setAdminsError] = useState('');
   const [enrolledEmails, setEnrolledEmails] = useState<Set<string>>(new Set());
@@ -132,7 +133,7 @@ export default function RegistrationApplications() {
         selectedClassId || undefined,
         Array.from(selectedRestoreClassIds),
       );
-      await saveNote('people', `Registration approved – ${selectedApp.firstName} ${selectedApp.lastName} (${selectedApp.role})`, note);
+      await saveNote('people', `Registration approved – ${selectedApp.firstName} ${selectedApp.lastName} (${selectedApp.role})`, note, { type: 'registration', id: selectedApp.id });
       await loadApplications();
       closeModal();
     } catch (error) {
@@ -147,7 +148,7 @@ export default function RegistrationApplications() {
     try {
       setProcessingId(selectedApp.id);
       await api.registrations.reject(selectedApp.id, rejectNotes);
-      await saveNote('people', `Registration rejected – ${selectedApp.firstName} ${selectedApp.lastName} (${selectedApp.role})`, note);
+      await saveNote('people', `Registration rejected – ${selectedApp.firstName} ${selectedApp.lastName} (${selectedApp.role})`, note, { type: 'registration', id: selectedApp.id });
       await loadApplications();
       closeModal();
     } catch (error) {
@@ -165,7 +166,7 @@ export default function RegistrationApplications() {
     try {
       setProcessingId(app.id);
       await api.registrations.archive(app.id);
-      await saveNote('people', `Registration archived – ${name} (${app.role})`, archiveNote);
+      await saveNote('people', `Registration archived – ${name} (${app.role})`, archiveNote, { type: 'registration', id: app.id });
       await loadApplications();
       if (selectedApp?.id === app.id) closeModal();
     } catch (error) {
@@ -183,7 +184,7 @@ export default function RegistrationApplications() {
     try {
       setProcessingId(app.id);
       await api.registrations.unarchive(app.id);
-      await saveNote('people', `Registration unarchived – ${name} (${app.role})`, unarchiveNote);
+      await saveNote('people', `Registration unarchived – ${name} (${app.role})`, unarchiveNote, { type: 'registration', id: app.id });
       await loadApplications();
       if (selectedApp?.id === app.id) closeModal();
     } catch (error) {
@@ -394,6 +395,10 @@ export default function RegistrationApplications() {
                       </div>
                     )}
                   </div>
+                  <RecordNotesButton
+                    notes={notesFor('account', a.email?.toLowerCase())}
+                    className="p-2 rounded-xl bg-[#949ce4]/10 text-[#949ce4] hover:bg-[#949ce4]/20 transition-colors flex items-center gap-1.5 text-xs font-medium"
+                  />
                   {isSuperadmin && (
                     <button
                       onClick={(e) => doImpersonate(a.id, { userId: a.id }, `${a.firstName} ${a.lastName}`, e)}
@@ -500,6 +505,10 @@ export default function RegistrationApplications() {
                 </div>
 
                 <div className="flex gap-2">
+                <RecordNotesButton
+                  notes={[...notesFor('registration', app.id), ...notesFor('account', app.email?.toLowerCase())]}
+                  className="p-2 rounded-xl bg-[#949ce4]/10 text-[#949ce4] hover:bg-[#949ce4]/20 transition-colors flex items-center gap-1.5 text-xs font-medium"
+                />
                 {isSuperadmin && app.status === 'approved' && (
                   <button
                     onClick={(e) => doImpersonate(app.id, { email: app.email }, `${app.firstName} ${app.lastName}`, e)}
