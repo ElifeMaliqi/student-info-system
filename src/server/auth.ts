@@ -44,7 +44,32 @@ export interface AuthUser {
     byName: string;
     asName: string;
   };
+  /**
+   * Module limits from the account's custom role (Superadmin > Roles), as
+   * module → actions. Absent for superadmins and accounts without a role.
+   */
+  permissions?: Record<string, string[]>;
 }
+
+// A role's limits, module → actions (role_permissions.actions is a JSON array).
+const PERMISSIONS_SQL = (profileAlias: string) => `
+  COALESCE((
+    SELECT json_object_agg(rp.module, rp.actions)
+    FROM role_permissions rp
+    WHERE rp.role_id = ${profileAlias}.system_role_id AND ${profileAlias}.role <> 'superadmin'
+  ), '{}'::json)`;
+
+function rolePermissions(raw: unknown): Record<string, string[]> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, string[]> = {};
+  for (const [module, actions] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(actions) && actions.length > 0) out[module] = actions.map(String);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Archived students can no longer sign in or use an existing session. */
+const ARCHIVED_STUDENT_MESSAGE = 'This account has been archived. Please contact the school.';
 
 const IMPERSONATION_PURPOSE = 'impersonation';
 const IMPERSONATION_EXPIRY = '1h';
@@ -66,8 +91,9 @@ export async function loginWithPassword(
     last_name: string;
     avatar_url: string | null;
     must_change_password: boolean;
+    is_archived: boolean | null;
   }>(
-    `SELECT p.id, p.email, p.role, p.first_name, p.last_name, p.avatar_url, p.must_change_password
+    `SELECT p.id, p.email, p.role, p.first_name, p.last_name, p.avatar_url, p.must_change_password, p.is_archived
      FROM auth_users a
      JOIN profiles p ON p.id = a.id
      WHERE a.email = $1 AND a.encrypted_password = crypt($2, a.encrypted_password)`,
@@ -76,6 +102,7 @@ export async function loginWithPassword(
 
   const profile = rows[0];
   if (!profile) throw new Error('Invalid login credentials');
+  if (profile.role === 'student' && profile.is_archived) throw new Error(ARCHIVED_STUDENT_MESSAGE);
 
   const token = await new SignJWT({ sub: profile.id, email: profile.email, role: profile.role })
     .setProtectedHeader({ alg: 'HS256' })
@@ -93,49 +120,61 @@ export async function loginWithPassword(
   };
 }
 
+/**
+ * The signed-in user, or null when the token is not (or no longer) valid.
+ * A database failure throws instead, so a passing outage isn't taken for
+ * "signed out" (the session check answers 503 and the app keeps the user in).
+ */
 export async function verifyToken(token: string): Promise<AuthUser | null> {
+  let payload: Awaited<ReturnType<typeof jwtVerify>>['payload'];
   try {
-    const { payload } = await jwtVerify(token, getSecret(), { issuer: JWT_ISSUER });
-    const id = payload.sub as string;
-    if (!id) return null;
-
-    const purpose = (payload as { purpose?: string }).purpose;
-    // A password-reset link is not a sign-in.
-    if (purpose === 'password-reset') return null;
-
-    if (purpose === IMPERSONATION_PURPOSE) {
-      // Valid only while the impersonator is still a superadmin and the target
-      // is not one (superadmins can't be impersonated).
-      const byId = (payload as { imp?: unknown }).imp;
-      if (typeof byId !== 'string' || !byId) return null;
-      const { rows } = await query<{ id: string; email: string; role: string; as_name: string; by_id: string; by_name: string }>(
-        `SELECT t.id, t.email, t.role,
-                trim(coalesce(t.first_name, '') || ' ' || coalesce(t.last_name, '')) AS as_name,
-                i.id AS by_id,
-                trim(coalesce(i.first_name, '') || ' ' || coalesce(i.last_name, '')) AS by_name
-         FROM profiles t
-         JOIN profiles i ON i.id = $2 AND i.role = 'superadmin'
-         WHERE t.id = $1 AND t.role <> 'superadmin'`,
-        [id, byId]
-      );
-      const r = rows[0];
-      if (!r) return null;
-      return {
-        id: r.id,
-        email: r.email,
-        role: r.role,
-        impersonation: { byId: r.by_id, byName: r.by_name, asName: r.as_name },
-      };
-    }
-
-    const { rows } = await query<{ id: string; email: string; role: string }>(
-      'SELECT id, email, role FROM profiles WHERE id = $1',
-      [id]
-    );
-    return rows[0] || null;
+    ({ payload } = await jwtVerify(token, getSecret(), { issuer: JWT_ISSUER }));
   } catch {
     return null;
   }
+  const id = payload.sub as string;
+  if (!id) return null;
+
+  const purpose = (payload as { purpose?: string }).purpose;
+  // A password-reset link is not a sign-in.
+  if (purpose === 'password-reset') return null;
+
+  if (purpose === IMPERSONATION_PURPOSE) {
+    // Valid only while the impersonator is still a superadmin and the target
+    // is not one (superadmins can't be impersonated).
+    const byId = (payload as { imp?: unknown }).imp;
+    if (typeof byId !== 'string' || !byId) return null;
+    const { rows } = await query<{ id: string; email: string; role: string; as_name: string; by_id: string; by_name: string; permissions: unknown }>(
+      `SELECT t.id, t.email, t.role, ${PERMISSIONS_SQL('t')} AS permissions,
+              trim(coalesce(t.first_name, '') || ' ' || coalesce(t.last_name, '')) AS as_name,
+              i.id AS by_id,
+              trim(coalesce(i.first_name, '') || ' ' || coalesce(i.last_name, '')) AS by_name
+       FROM profiles t
+       JOIN profiles i ON i.id = $2 AND i.role = 'superadmin'
+       WHERE t.id = $1 AND t.role <> 'superadmin'`,
+      [id, byId]
+    );
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      email: r.email,
+      role: r.role,
+      impersonation: { byId: r.by_id, byName: r.by_name, asName: r.as_name },
+      permissions: rolePermissions(r.permissions),
+    };
+  }
+
+  // An archived student's session ends: every request is refused.
+  const { rows } = await query<{ id: string; email: string; role: string; permissions: unknown }>(
+    `SELECT p.id, p.email, p.role, ${PERMISSIONS_SQL('p')} AS permissions
+     FROM profiles p
+     WHERE p.id = $1 AND NOT (p.role = 'student' AND COALESCE(p.is_archived, false))`,
+    [id]
+  );
+  const r = rows[0];
+  if (!r) return null;
+  return { id: r.id, email: r.email, role: r.role, permissions: rolePermissions(r.permissions) };
 }
 
 /**

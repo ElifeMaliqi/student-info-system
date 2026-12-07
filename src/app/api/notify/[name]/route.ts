@@ -3,6 +3,7 @@ import { getBearerToken, verifyToken, updatePassword } from '../../../../server/
 import { query } from '../../../../server/db';
 import { rateLimit, clientIp } from '../../../../server/rate-limit';
 import { logImpersonatedAction } from '../../../../server/impersonation';
+import { checkModule, type ModuleAction } from '../../../../server/module-permissions';
 import { appUrl } from '../../../../server/app-url';
 import {
   resend, getFromEmail, esc, interpolate, normalizePhone, sendSms, getSmsTemplate, getEmailTemplate,
@@ -17,6 +18,22 @@ async function assertNonStudent(userId: string): Promise<void> {
 }
 
 // ── Main handler ────────────────────────────────────────────────────────────
+// The module action whose change sends each staff message (Superadmin > Roles).
+const NOTIFY_NEEDS: Record<string, readonly (readonly [string, ModuleAction])[]> = {
+  'send-announcement-email': [['announcements', 'create']],
+  'send-announcement-sms': [['announcements', 'create']],
+  'send-attendance-alert-email': [['attendance', 'update']],
+  'send-attendance-alert-sms': [['attendance', 'update']],
+  'send-invoice-email': [['finance', 'create'], ['finance', 'update']],
+  'send-invoice-sms': [['finance', 'create'], ['finance', 'update']],
+  'send-invoice-changed-sms': [['finance', 'update']],
+  'send-grade-email': [['grades', 'update']],
+  'send-grade-sms': [['grades', 'update']],
+  'send-grade-changed-sms': [['grades', 'update']],
+  'send-class-update-email': [['calendar', 'update']],
+  'send-class-update-sms': [['calendar', 'update']],
+};
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
   const body = await req.json().catch(() => ({}));
@@ -50,6 +67,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ nam
   if (user && !publicFns.includes(name)) {
     const denied = await checkRecipients(name, body as Record<string, unknown>, user);
     if (denied) return NextResponse.json({ success: false, error: denied }, { status: 403 });
+    // Custom role limits: a message goes out only with the change that sends it.
+    const need = NOTIFY_NEEDS[name];
+    const limited = need ? checkModule(user, need) : null;
+    if (limited) return NextResponse.json({ success: false, error: limited }, { status: 403 });
   }
 
   // Notification emails can be switched off in Settings > Email Templates.

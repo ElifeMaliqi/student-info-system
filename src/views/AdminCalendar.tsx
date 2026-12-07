@@ -6,13 +6,16 @@ import {
   ChevronLeft, ChevronRight, Plus, X, Clock,
   Users, Trash2, Mail, Loader2, Check, AlertCircle, CheckCircle2, XCircle,
   Minus, GraduationCap, ChevronDown, ArrowLeft, BookOpen, Calendar,
-  CalendarX, CalendarCheck,
+  CalendarX, CalendarCheck, StickyNote,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useUser, useModulePermissions } from '../context/UserContext';
 import { api } from '../services/api';
 import type { CalendarEvent, AdminDayClass } from '../types';
-import { NoteField, EMPTY_NOTE, saveNote, useConfirm, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
+
+/** Record id for one class meeting (a class on its original date), used to link admin notes. */
+const occurrenceId = (c: { classId: string; originalDate: string }) => `${c.classId}:${c.originalDate}`;
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -288,7 +291,10 @@ interface StudentRow { id: string; name: string; avatar: string; }
 // ── Main component ─────────────────────────────────────────────────────────────
 
 export default function AdminCalendar() {
-  const { isOverridden: permOverridden, canCreate } = useModulePermissions('calendar');
+  const { isOverridden: permOverridden, canCreate, canUpdate, canDelete } = useModulePermissions('calendar');
+  // Marking attendance here follows the Attendance module of their role.
+  const attPerm = useModulePermissions('attendance');
+  const canMarkAttendance = !attPerm.isOverridden || attPerm.canUpdate;
   const today = useMemo(() => new Date(), []);
 
   // ── View state ────────────────────────────────────────────────────────────
@@ -364,6 +370,7 @@ export default function AdminCalendar() {
 
   const { t } = useLanguage();
   const { user } = useUser();
+  const notesFor = useRecordNotes(['class_occurrence', 'event']);
 
   // Optional admin note for whichever form is open; fresh each time one opens.
   const [note, setNote] = useState<NoteValue>(EMPTY_NOTE);
@@ -495,7 +502,8 @@ export default function AdminCalendar() {
     try {
       const [students, attendance] = await Promise.all([
         api.classAttendance.getStudentsForClass(cls.classId),
-        api.classAttendance.getForClassDate(cls.classId, attDate),
+        // Not readable when Attendance is off in their role: still list the students.
+        api.classAttendance.getForClassDate(cls.classId, attDate).catch(() => ({})),
       ]);
       setDetailStudents(students);
       setDetailAttendance(attendance as Record<string, string>);
@@ -563,14 +571,14 @@ export default function AdminCalendar() {
         newEndTime,
         reason:       rescheduleReason || undefined,
       });
-      await saveNote('calendar', `Class rescheduled – ${snapshot.className}: ${snapshot.originalDate} → ${rescheduleForm.date} ${newStartTime}–${newEndTime}`, note);
+      await saveNote('calendar', `Class rescheduled – ${snapshot.className}: ${snapshot.originalDate} → ${rescheduleForm.date} ${newStartTime}–${newEndTime}`, note, { type: 'class_occurrence', id: occurrenceId(snapshot) });
       const classes = await api.calendar.getClassesForDay(toInputDate(adminDayOpen!));
       setAdminDayClasses(classes);
       setDetailClass(null);
       setRescheduleMode(false);
       setRescheduleReason('');
       await loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { setRescheduleSaving(false); }
   }
 
@@ -595,13 +603,13 @@ export default function AdminCalendar() {
         updateType:   'cancelled',
         reason:       cancelReason || undefined,
       });
-      await saveNote('calendar', `Class cancelled – ${snapshot.className} on ${snapshot.originalDate}`, note);
+      await saveNote('calendar', `Class cancelled – ${snapshot.className} on ${snapshot.originalDate}`, note, { type: 'class_occurrence', id: occurrenceId(snapshot) });
       const classes = await api.calendar.getClassesForDay(toInputDate(adminDayOpen!));
       setAdminDayClasses(classes);
       setDetailClass(null);
       setCancelReason('');
       await loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { setCancelSaving(false); setConfirmCancel(false); }
   }
 
@@ -630,7 +638,7 @@ export default function AdminCalendar() {
           reason,
         });
       });
-      await saveNote('calendar', `All classes cancelled – ${cls[0].programName} on ${cls[0].originalDate} (${cls.map(c => c.className).join(', ')})`, note);
+      await saveNote('calendar', `All classes cancelled – ${cls[0].programName} on ${cls[0].originalDate} (${cls.map(c => c.className).join(', ')})`, note, { type: 'class_occurrence', id: cls.map(occurrenceId) });
       const classes = await api.calendar.getClassesForDay(toInputDate(adminDayOpen));
       setAdminDayClasses(classes);
       setBulkClearProgramId(null);
@@ -688,13 +696,13 @@ export default function AdminCalendar() {
           reason,
         });
       });
-      await saveNote('calendar', `Classes rescheduled – ${bulkSelectedList.map(cls => { const f = bulkForms.get(cls.classId); return `${cls.className}: ${cls.originalDate} → ${f?.date || 'cancelled'}`; }).join('; ')}`, note);
+      await saveNote('calendar', `Classes rescheduled – ${bulkSelectedList.map(cls => { const f = bulkForms.get(cls.classId); return `${cls.className}: ${cls.originalDate} → ${f?.date || 'cancelled'}`; }).join('; ')}`, note, { type: 'class_occurrence', id: bulkSelectedList.map(occurrenceId) });
       const classes = await api.calendar.getClassesForDay(toInputDate(adminDayOpen));
       setAdminDayClasses(classes);
       setBulkOpen(false);
       setBulkReason('');
       await loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { setBulkSaving(false); }
   }
 
@@ -742,13 +750,13 @@ export default function AdminCalendar() {
       const end = form.allDay
         ? new Date(form.endDate + 'T23:59:59').toISOString()
         : new Date(`${form.endDate}T${form.endTime}`).toISOString();
-      await api.calendar.createEvent({
+      const createdEvent = await api.calendar.createEvent({
         title: form.title.trim(), description: form.description.trim() || undefined,
         start_time: start, end_time: end, all_day: form.allDay, color: form.color,
         event_type: 'meeting',
         participants: participants.map(p => p.userId!).filter(Boolean),
       });
-      await saveNote('calendar', `Event created – ${form.title.trim()} (${form.startDate})`, note);
+      await saveNote('calendar', `Event created – ${form.title.trim()} (${form.startDate})`, note, { type: 'event', id: createdEvent?.id });
       setShowCreate(false);
       void loadEvents();
     } catch (e) {
@@ -768,7 +776,7 @@ export default function AdminCalendar() {
       await saveNote('calendar', `Event deleted – ${selEvent.title}`, deleteNote);
       setShowDetail(false); setSelEvent(null);
       void loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { setDeleting(false); }
   }
 
@@ -782,7 +790,7 @@ export default function AdminCalendar() {
         participants: prev.participants?.map(p => p.user_id === user.id ? { ...p, rsvp_status: status } : p),
       } : prev);
       void loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally { setUpdatingRsvp(false); }
   }
 
@@ -1013,7 +1021,10 @@ export default function AdminCalendar() {
                           <GraduationCap className="w-5 h-5 text-[#fc0ce4]" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="font-bold text-white text-base truncate">{detailClass.className}</p>
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-bold text-white text-base truncate">{detailClass.className}</p>
+                            <RecordNotesButton notes={notesFor('class_occurrence', occurrenceId(detailClass))} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs border border-[#949ce4]/25 text-[#949ce4] hover:bg-[#949ce4]/10 transition-colors shrink-0" />
+                          </div>
                           <p className="text-sm text-white/40 mt-0.5">{detailClass.programName}</p>
                           <div className="flex items-center gap-3 mt-2 text-xs text-white/40">
                             <span className="flex items-center gap-1">
@@ -1060,7 +1071,7 @@ export default function AdminCalendar() {
                                 <p className="flex-1 text-sm text-white/70 truncate">{s.name}</p>
                                 {attSaving[s.id] ? (
                                   <Loader2 className="w-4 h-4 animate-spin text-white/30 shrink-0" />
-                                ) : (
+                                ) : canMarkAttendance && (
                                   <div className="flex gap-1.5 shrink-0">
                                     {([
                                       { st: 'present', Icon: Check, label: t('status.present'), on: 'bg-emerald-500/25 text-emerald-400 border-emerald-500/40', hover: 'hover:bg-emerald-500/15 hover:text-emerald-400' },
@@ -1089,7 +1100,7 @@ export default function AdminCalendar() {
 
                       {/* Actions */}
                       <div className="pt-2 border-t border-white/5 space-y-3">
-                        {!rescheduleMode && !confirmCancel && (
+                        {!rescheduleMode && !confirmCancel && (!permOverridden || canUpdate) && (
                           <div className="flex gap-2">
                             <button
                               onClick={() => setRescheduleMode(true)}
@@ -1260,6 +1271,11 @@ export default function AdminCalendar() {
                                         <p className="text-sm font-semibold text-white/80 group-hover:text-white transition-colors truncate">{cls.className}</p>
                                         <p className="text-xs text-white/35 mt-0.5">{cls.teacherName} · {cls.startTime} – {cls.endTime}</p>
                                       </div>
+                                      {notesFor('class_occurrence', occurrenceId(cls)).length > 0 && (
+                                        <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#949ce4]/10 text-[#949ce4] border border-[#949ce4]/25 shrink-0 font-medium" title={t('notes.view')}>
+                                          <StickyNote className="w-3 h-3" />{notesFor('class_occurrence', occurrenceId(cls)).length}
+                                        </span>
+                                      )}
                                       {cls.isRescheduled && (
                                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-400 border border-amber-400/20 shrink-0 font-medium">
                                           Rescheduled
@@ -1303,7 +1319,7 @@ export default function AdminCalendar() {
                                       </div>
                                     </div>
                                   </div>
-                                ) : (
+                                ) : (!permOverridden || canUpdate) && (
                                   /* Bulk action buttons */
                                   <div className="flex gap-2 px-3 pb-3">
                                     <button
@@ -1708,6 +1724,7 @@ export default function AdminCalendar() {
 
             <div className="px-6 pb-5 space-y-4">
               {selEvent.description && <p className="text-sm text-white/55 leading-relaxed">{selEvent.description}</p>}
+              <RecordNotesButton notes={notesFor('event', selEvent.id)} />
 
               {user && selEvent.created_by !== user.id && selEvent.creator_profile && (() => {
                 const org     = selEvent.creator_profile;
@@ -1785,7 +1802,7 @@ export default function AdminCalendar() {
                 );
               })()}
 
-              {user && selEvent.created_by === user.id && (
+              {user && selEvent.created_by === user.id && (!permOverridden || canDelete) && (
                 <div className="pt-2 border-t border-white/5 flex justify-end">
                   <button onClick={() => void deleteEvent()} disabled={deleting}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-red-400 hover:bg-red-400/10 border border-transparent hover:border-red-400/20 disabled:opacity-50 transition-all">

@@ -397,7 +397,9 @@ export const api = {
     // Same rule as invoice sync: the student's custom price, else the price for their age, else the default.
     getPricing: async (): Promise<{ defaultAmount: number; agePrices: AgePrice[]; customAmounts: Record<string, number> }> => {
       const settings = await api.finance.getSettings();
-      const { data: overrides } = await supabase.from('student_invoice_overrides').select('student_id, custom_amount');
+      const { data: overrides, error: overridesError } = await supabase.from('student_invoice_overrides').select('student_id, custom_amount');
+      // Not readable (e.g. Finance is off in their role): no price rather than a made-up one.
+      if (overridesError) throw new Error(overridesError.message);
       const customAmounts: Record<string, number> = {};
       for (const o of (overrides || []) as any[]) {
         if (o.custom_amount != null) customAmounts[o.student_id] = parseFloat(o.custom_amount);
@@ -543,7 +545,7 @@ export const api = {
       studentEmail?: string;
       studentPhone?: string;
       className?: string;
-    }): Promise<void> => {
+    }): Promise<string> => {
       const invoiceId = api.finance._generateInvoiceId(params.year, params.month);
       // Like auto-generated invoices, amount is the final price after discount.
       const finalAmount = Math.round(params.amount * (1 - (params.discountPercent ?? 0) / 100) * 100) / 100;
@@ -601,6 +603,7 @@ export const api = {
           mode: 'created',
         }).catch((smsErr: unknown) => console.warn('Invoice SMS failed:', smsErr));
       }
+      return invoiceId;
     },
 
     /** Import a payment-confirmation .docx → a new paid (class-less) invoice.
@@ -1432,9 +1435,16 @@ export const api = {
   },
 
   notes: {
-    /** Notes visible to the signed-in admin/superadmin. `others` drops the caller's own notes (nav bell). */
-    getAll: async (others = false): Promise<AdminNote[]> => {
-      const res = await fetch(`/api/notes${others ? '?others=1' : ''}`, { headers: getAuthHeaders() });
+    /**
+     * Notes visible to the signed-in admin/superadmin. `others` drops the caller's own notes (nav bell).
+     * `recordTypes` keeps only notes linked to records of those types (shown next to the record).
+     */
+    getAll: async (others = false, recordTypes: string[] = []): Promise<AdminNote[]> => {
+      const params = new URLSearchParams();
+      if (others) params.set('others', '1');
+      if (recordTypes.length) params.set('recordType', recordTypes.join(','));
+      const qs = params.toString();
+      const res = await fetch(`/api/notes${qs ? `?${qs}` : ''}`, { headers: getAuthHeaders() });
       const json = await res.json().catch(() => []);
       if (!res.ok) throw new Error(json.error || 'Failed to load notes');
       return (json as any[]).map(n => ({
@@ -1447,16 +1457,23 @@ export const api = {
         isPrivate: n.is_private,
         date: formatDate(n.created_at),
         createdAt: n.created_at,
+        recordType: n.record_type ?? null,
+        recordIds: Array.isArray(n.record_ids) ? n.record_ids : [],
       }));
     },
 
     /** Saves a note for an action. Does nothing when the note is empty. */
-    create: async (area: string, action: string, note: { text: string; isPrivate: boolean }): Promise<void> => {
+    create: async (
+      area: string,
+      action: string,
+      note: { text: string; isPrivate: boolean },
+      record?: { type: string; ids: string[] } | null,
+    ): Promise<void> => {
       if (!note.text.trim()) return;
       const res = await fetch('/api/notes', {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ area, action, note: note.text, isPrivate: note.isPrivate }),
+        body: JSON.stringify({ area, action, note: note.text, isPrivate: note.isPrivate, recordType: record?.type, recordIds: record?.ids }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Failed to save note');
@@ -1516,7 +1533,7 @@ export const api = {
       const rows = (data || []) as any[];
 
       const relevant = rows.filter(ann => {
-        if (role === 'admin') return true;
+        if (role === 'admin' || role === 'superadmin') return true;
         if (role === 'teacher') {
           return (
             ann.audience === 'all' ||
@@ -2537,7 +2554,7 @@ export const api = {
       idDocumentUrl?: string;
       age?: number | null;
       dateOfBirth?: string | null;
-    }): Promise<void> => {
+    }): Promise<string> => {
       if (!enrollData.program) throw new Error('Degree is required.');
       if (!enrollData.classId) throw new Error('Class is required.');
       enrollData = { ...enrollData, email: enrollData.email.trim().toLowerCase() };
@@ -2657,6 +2674,7 @@ export const api = {
         .from('class_enrollments')
         .insert([{ class_id: enrollData.classId, student_id: createdUserId, status: 'active' }]);
       if (enrollError) throw new Error(enrollError.message);
+      return createdUserId;
     }
   },
 
@@ -4535,6 +4553,15 @@ export const api = {
     /** Updates a teacher's name, email and phone. The email is changed on the login
      *  record (auth_users) and the registration record in the same statement, so the
      *  teacher signs in with the new address. */
+    /** Superadmin: give an admin or teacher a custom role (Superadmin > Roles), or none. */
+    setSystemRole: async (userId: string, roleId: string | null): Promise<void> => {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ system_role_id: roleId })
+        .eq('id', userId);
+      if (error) throw new Error(error.message);
+    },
+
     updateTeacher: async (teacherId: string, updates: { firstName: string; lastName: string; email: string; phone?: string }): Promise<void> => {
       const email = updates.email.trim().toLowerCase();
       const post = async (queryName: string, params: unknown[]) => {

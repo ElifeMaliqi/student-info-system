@@ -2,14 +2,14 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { CheckCircle, XCircle, Clock, User, Mail, Phone, Calendar, MapPin, FileText, AlertCircle, Loader2, Archive, ArchiveRestore, Trash2, VenetianMask, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CheckCircle, XCircle, Clock, User, Mail, Phone, Calendar, MapPin, FileText, AlertCircle, Loader2, Archive, ArchiveRestore, Trash2, VenetianMask, Search, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useModulePermissions, useUser } from '../context/UserContext';
 import { api } from '../services/api';
-import { RegistrationApplication, Class, UserWithRole } from '../types';
+import { RegistrationApplication, Class, UserWithRole, SystemRole } from '../types';
 import { Skeleton } from '../components/Skeleton';
 import { effectiveAge } from '../utils/age';
-import { NoteField, EMPTY_NOTE, saveNote, useConfirm, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 import { supabase } from '../lib/supabase';
 
 const PAGE_SIZE = 25;
@@ -28,6 +28,7 @@ export default function RegistrationApplications() {
   // Admin accounts have no registration application, so the Admins tab (superadmin
   // only) lists their profiles instead. Loaded the first time the tab opens.
   const isSuperadmin = user?.role === 'superadmin';
+  const notesFor = useRecordNotes(['registration', 'account'], user?.role === 'admin' || isSuperadmin);
   const [admins, setAdmins] = useState<UserWithRole[] | null>(null);
   const [adminsError, setAdminsError] = useState('');
   const [enrolledEmails, setEnrolledEmails] = useState<Set<string>>(new Set());
@@ -51,6 +52,53 @@ export default function RegistrationApplications() {
 
   // Any change to the search, filter or tab starts again from page 1.
   useEffect(() => { setPage(1); }, [search, filter, roleTab]);
+
+  // Custom roles (Superadmin > Roles) a superadmin can give admins and teachers.
+  const [customRoles, setCustomRoles] = useState<SystemRole[]>([]);
+  const [teacherAccounts, setTeacherAccounts] = useState<Map<string, { id: string; roleId: string | null }>>(new Map());
+  const [savingRoleFor, setSavingRoleFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isSuperadmin) return;
+    api.roles.getAll().then(roles => setCustomRoles(roles.filter(r => !r.isSystemRole))).catch(() => setCustomRoles([]));
+  }, [isSuperadmin]);
+  useEffect(() => {
+    if (!isSuperadmin || roleTab !== 'teacher') return;
+    api.users.getAll({ role: 'teacher' })
+      .then(list => setTeacherAccounts(new Map(list.map(u => [u.email.toLowerCase(), { id: u.id, roleId: u.roleId ?? null }]))))
+      .catch(() => setTeacherAccounts(new Map()));
+  }, [isSuperadmin, roleTab]);
+
+  const changeRole = async (userId: string, email: string, name: string, roleId: string) => {
+    setSavingRoleFor(userId);
+    try {
+      await api.users.setSystemRole(userId, roleId || null);
+      const roleName = customRoles.find(r => r.id === roleId)?.name || t('roles.default_access');
+      await saveNote('people', `Role set – ${name}: ${roleName}`, null);
+      setAdmins(prev => prev && prev.map(a => (a.id === userId ? { ...a, roleId: roleId || undefined } : a)));
+      setTeacherAccounts(prev => new Map(prev).set(email.toLowerCase(), { id: userId, roleId: roleId || null }));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Failed to change the role');
+    } finally {
+      setSavingRoleFor(null);
+    }
+  };
+
+  const rolePicker = (userId: string, email: string, name: string, roleId: string | null | undefined) => (
+    <div className="mt-3 flex items-center gap-2 text-sm text-white/60" onClick={(e) => e.stopPropagation()}>
+      <ShieldCheck className="w-4 h-4" />
+      <span>{t('roles.picker_label')}</span>
+      <select
+        value={roleId || ''}
+        disabled={savingRoleFor === userId}
+        onChange={(e) => void changeRole(userId, email, name, e.target.value)}
+        className="glass-select px-3 py-1.5 rounded-xl text-sm text-white disabled:opacity-50"
+      >
+        <option value="">{t('roles.default_access')}</option>
+        {customRoles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+      </select>
+      {savingRoleFor === userId && <Loader2 className="w-4 h-4 animate-spin" />}
+    </div>
+  );
 
   useEffect(() => {
     if (roleTab !== 'admin' || admins !== null) return;
@@ -132,7 +180,7 @@ export default function RegistrationApplications() {
         selectedClassId || undefined,
         Array.from(selectedRestoreClassIds),
       );
-      await saveNote('people', `Registration approved – ${selectedApp.firstName} ${selectedApp.lastName} (${selectedApp.role})`, note);
+      await saveNote('people', `Registration approved – ${selectedApp.firstName} ${selectedApp.lastName} (${selectedApp.role})`, note, { type: 'registration', id: selectedApp.id });
       await loadApplications();
       closeModal();
     } catch (error) {
@@ -147,7 +195,7 @@ export default function RegistrationApplications() {
     try {
       setProcessingId(selectedApp.id);
       await api.registrations.reject(selectedApp.id, rejectNotes);
-      await saveNote('people', `Registration rejected – ${selectedApp.firstName} ${selectedApp.lastName} (${selectedApp.role})`, note);
+      await saveNote('people', `Registration rejected – ${selectedApp.firstName} ${selectedApp.lastName} (${selectedApp.role})`, note, { type: 'registration', id: selectedApp.id });
       await loadApplications();
       closeModal();
     } catch (error) {
@@ -165,7 +213,7 @@ export default function RegistrationApplications() {
     try {
       setProcessingId(app.id);
       await api.registrations.archive(app.id);
-      await saveNote('people', `Registration archived – ${name} (${app.role})`, archiveNote);
+      await saveNote('people', `Registration archived – ${name} (${app.role})`, archiveNote, { type: 'registration', id: app.id });
       await loadApplications();
       if (selectedApp?.id === app.id) closeModal();
     } catch (error) {
@@ -183,7 +231,7 @@ export default function RegistrationApplications() {
     try {
       setProcessingId(app.id);
       await api.registrations.unarchive(app.id);
-      await saveNote('people', `Registration unarchived – ${name} (${app.role})`, unarchiveNote);
+      await saveNote('people', `Registration unarchived – ${name} (${app.role})`, unarchiveNote, { type: 'registration', id: app.id });
       await loadApplications();
       if (selectedApp?.id === app.id) closeModal();
     } catch (error) {
@@ -393,7 +441,12 @@ export default function RegistrationApplications() {
                         {t('registrations.created')} {new Date(a.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                       </div>
                     )}
+                    {isSuperadmin && rolePicker(a.id, a.email, `${a.firstName} ${a.lastName}`, a.roleId)}
                   </div>
+                  <RecordNotesButton
+                    notes={notesFor('account', a.email?.toLowerCase())}
+                    className="p-2 rounded-xl bg-[#949ce4]/10 text-[#949ce4] hover:bg-[#949ce4]/20 transition-colors flex items-center gap-1.5 text-xs font-medium"
+                  />
                   {isSuperadmin && (
                     <button
                       onClick={(e) => doImpersonate(a.id, { userId: a.id }, `${a.firstName} ${a.lastName}`, e)}
@@ -496,10 +549,18 @@ export default function RegistrationApplications() {
                         {t('registrations.applied')} {app.createdAt}
                       </div>
                     )}
+                    {isSuperadmin && app.role === 'teacher' && (() => {
+                      const account = teacherAccounts.get((app.email || '').toLowerCase());
+                      return account ? rolePicker(account.id, app.email, `${app.firstName} ${app.lastName}`, account.roleId) : null;
+                    })()}
                   </div>
                 </div>
 
                 <div className="flex gap-2">
+                <RecordNotesButton
+                  notes={[...notesFor('registration', app.id), ...notesFor('account', app.email?.toLowerCase())]}
+                  className="p-2 rounded-xl bg-[#949ce4]/10 text-[#949ce4] hover:bg-[#949ce4]/20 transition-colors flex items-center gap-1.5 text-xs font-medium"
+                />
                 {isSuperadmin && app.status === 'approved' && (
                   <button
                     onClick={(e) => doImpersonate(app.id, { email: app.email }, `${app.firstName} ${app.lastName}`, e)}

@@ -382,7 +382,7 @@ export default function TeacherCalendar() {
       setShowDetail(false);
       setSelEvent(null);
       void loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally     { setDeleting(false); }
   }
 
@@ -398,7 +398,7 @@ export default function TeacherCalendar() {
         ),
       } : prev);
       void loadEvents();
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); alert(e instanceof Error ? e.message : 'Something went wrong. Please try again.'); }
     finally     { setUpdatingRsvp(false); }
   }
 

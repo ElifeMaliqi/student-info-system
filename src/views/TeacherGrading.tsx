@@ -4,13 +4,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Plus, X, Search, Loader2, CheckCircle, XCircle, ClipboardList, Trash2 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { useUser } from '../context/UserContext';
+import { useUser, useModulePermissions } from '../context/UserContext';
 import { api } from '../services/api';
 import type { GradeTable, GradeTableEntry } from '../types';
 
 export default function TeacherGrading() {
   const { t } = useLanguage();
   const { user } = useUser();
+  const { isOverridden: permOverridden, canCreate, canUpdate, canDelete } = useModulePermissions('grades');
   const [programNames, setProgramNames] = useState<string[]>([]);
   useEffect(() => { api.programs.getNames().then(setProgramNames).catch(() => setProgramNames([])); }, []);
 
@@ -262,12 +263,12 @@ export default function TeacherGrading() {
                       {entry.note || <span className="text-white/20">—</span>}
                     </td>
                     <td className="py-4 text-right">
-                      <button
+                      {(!permOverridden || canUpdate) && <button
                         onClick={() => { setGradingEntry(entry); setGradePoints(entry.totalPoints != null ? String(entry.totalPoints) : ''); setGradeNote(entry.note || ''); }}
                         className="bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:opacity-90 transition-all shadow-[0_0_10px_rgba(252,12,228,0.2)]"
                       >
                         Grade
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 ))}
@@ -348,13 +349,13 @@ export default function TeacherGrading() {
           <h1 className="font-display text-3xl font-medium tracking-tight mb-1">Final Project Grades</h1>
           <p className="text-white/50 text-sm">Create and manage grade tables for final projects.</p>
         </div>
-        <button
+        {(!permOverridden || canCreate) && <button
           onClick={() => setShowCreate(true)}
           className="bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 hover:opacity-90 transition-all shadow-[0_0_20px_rgba(252,12,228,0.2)] self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           Create Grade Table
-        </button>
+        </button>}
       </div>
 
       {loading ? (
@@ -381,12 +382,12 @@ export default function TeacherGrading() {
                 className="glass-card rounded-3xl p-6 cursor-pointer group relative"
                 onClick={() => setSelectedTable(table)}
               >
-                <button
+                {(!permOverridden || canDelete) && <button
                   onClick={(e) => { e.stopPropagation(); handleDelete(table.id); }}
                   className="absolute top-4 right-4 p-2 rounded-lg text-white/20 hover:text-red-400 hover:bg-red-400/10 transition-all opacity-0 group-hover:opacity-100"
                 >
                   <Trash2 className="w-4 h-4" />
-                </button>
+                </button>}
 
                 <h3 className="font-display text-lg font-medium mb-1 group-hover:text-[#fc0ce4] transition-colors">{table.name}</h3>
                 <p className="text-white/40 text-xs mb-4">{table.className}{table.degree ? ` · ${table.degree}` : ''} · {table.createdAt}</p>

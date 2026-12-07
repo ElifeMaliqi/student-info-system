@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getBearerToken, verifyToken } from '../../../../server/auth';
+import { checkModule } from '../../../../server/module-permissions';
 import { logImpersonatedAction } from '../../../../server/impersonation';
 import { withUserContext } from '../../../../server/db';
 import { PRIVILEGED_ROLES } from '../../../../server/authz';
@@ -31,6 +32,8 @@ export async function POST(req: NextRequest) {
   if (!PRIVILEGED_ROLES.has(user.role)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
+  const limited = checkModule(user, [['users', 'update']]);
+  if (limited) return NextResponse.json({ error: limited }, { status: 403 });
 
   const body = await req.json().catch(() => null);
   const studentId = body?.studentId;

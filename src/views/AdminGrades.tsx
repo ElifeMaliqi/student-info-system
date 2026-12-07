@@ -7,11 +7,12 @@ import { useLanguage } from '../context/LanguageContext';
 import { useModulePermissions } from '../context/UserContext';
 import { api } from '../services/api';
 import type { GradeTable, GradeTableEntry } from '../types';
-import { NoteField, EMPTY_NOTE, saveNote, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 
 export default function AdminGrades() {
   const { t } = useLanguage();
   const { isOverridden: permOverridden, canUpdate } = useModulePermissions('grades');
+  const notesFor = useRecordNotes(['grade']);
   const [tables, setTables] = useState<GradeTable[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -90,7 +91,7 @@ export default function AdminGrades() {
     try {
       await api.gradeTables.gradeStudent(entry.id, pts, editForm.passed, editForm.note.trim() || undefined);
       const tableName = tables.find(tb => tb.entries.some(e => e.id === entry.id))?.name || '';
-      await saveNote('academics', `Grade edited – ${entry.studentName}: ${tableName} (${pts} pts, ${editForm.passed ? 'passed' : 'failed'})`, adminNote);
+      await saveNote('academics', `Grade edited – ${entry.studentName}: ${tableName} (${pts} pts, ${editForm.passed ? 'passed' : 'failed'})`, adminNote, { type: 'grade', id: entry.id });
       const now = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
       setTables(prev => prev.map(t => ({
         ...t,
@@ -271,6 +272,8 @@ export default function AdminGrades() {
                                 </td>
                                 <td className="py-2.5 text-right text-white/40 text-xs">{entry.gradedAt || '—'}</td>
                                 <td className="py-2.5 text-right">
+                                  <div className="inline-flex items-center justify-end gap-2">
+                                  <RecordNotesButton notes={notesFor('grade', entry.id)} />
                                   {(!permOverridden || canUpdate) && (!isEditing ? (
                                     <button
                                       onClick={() => {
@@ -294,6 +297,7 @@ export default function AdminGrades() {
                                       {t('common.cancel')}
                                     </button>
                                   ))}
+                                  </div>
                                 </td>
                               </tr>
                               {isEditing && (

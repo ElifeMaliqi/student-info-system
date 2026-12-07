@@ -129,7 +129,7 @@ export default function Announcements({ role }: { role: Role }) {
     setForm({ ...EMPTY_FORM, audience: role === 'teacher' ? 'class_specific' : '' });
     setSubmitError('');
     void api.announcements.getAvailableClasses(role, user.id).then(setAvailableClasses);
-    if (role === 'admin') {
+    if (isAdminRole) {
       void api.programs.getAll().then(progs => setAvailablePrograms(progs.map(p => ({ id: p.id, name: p.name }))));
     }
   }, [showCreate]);
@@ -172,11 +172,13 @@ export default function Announcements({ role }: { role: Role }) {
       };
 
       // Send email if checkbox is checked
+      const notSent: string[] = [];
       if (form.sendAsEmail) {
         try {
           await api.announcements.sendEmail(notifyParams);
         } catch (emailErr) {
           console.error('Email sending failed:', emailErr);
+          notSent.push('email');
         }
       }
 
@@ -186,11 +188,13 @@ export default function Announcements({ role }: { role: Role }) {
           await api.announcements.sendSms(notifyParams);
         } catch (smsErr) {
           console.error('SMS sending failed:', smsErr);
+          notSent.push('SMS');
         }
       }
 
       setShowCreate(false);
       void loadAnnouncements();
+      if (notSent.length) alert(`The announcement was posted, but the ${notSent.join(' and ')} could not be sent.`);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Failed to publish');
     } finally {
@@ -540,7 +544,7 @@ export default function Announcements({ role }: { role: Role }) {
           {/* Audience */}
           <div className="space-y-2">
             <label className="text-[11px] font-semibold text-white/50 uppercase tracking-widest">{t('announcements.audience')}</label>
-            {role === 'admin' ? (
+            {isAdminRole ? (
               <div className="grid grid-cols-2 gap-2">
                 {ADMIN_AUDIENCES.map(({ value, label, Icon }) => (
                   <button key={value} type="button"

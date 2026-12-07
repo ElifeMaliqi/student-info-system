@@ -65,7 +65,7 @@ export default function TeacherStudents() {
       const [fetchedRows, fetchedNotes, fetchedAtt] = await Promise.all([
         api.teacher.getClassStudents(user.id),
         api.teacher.getStudentNotes(user.id),
-        api.classAttendance.getSummaryForTeacher(user.id),
+        api.classAttendance.getSummaryForTeacher(user.id).catch(() => ({})),
       ]);
       setRows(fetchedRows);
       setNotes(fetchedNotes);
@@ -84,7 +84,7 @@ export default function TeacherStudents() {
           const allPaid = monthInvoices.length > 0 && monthInvoices.every((i: any) => i.status === 'paid');
           statusMap[sid] = allPaid ? 'paid' : 'pending';
         } catch {
-          statusMap[sid] = 'pending';
+          // No status when payments can't be read (e.g. Finance is off in their role).
         }
       }));
       setPayStatuses(statusMap);

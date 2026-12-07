@@ -8,7 +8,7 @@ import { useUser } from '../context/UserContext';
 import { supabase } from '../lib/supabase';
 import { api } from '../services/api';
 import { exportCsv } from '../utils/csv';
-import { NoteField, EMPTY_NOTE, saveNote, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 import { ActivityLogTable } from '../components/ActivityLogTable';
 
 interface AppSettings {
@@ -100,6 +100,8 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
   const noteFor = (key: string) => notes[key] ?? EMPTY_NOTE;
   const setNoteFor = (key: string) => (v: NoteValue) => setNotes(prev => ({ ...prev, [key]: v }));
   const clearNote = (key: string) => setNotes(prev => { const next = { ...prev }; delete next[key]; return next; });
+  // Notes already saved for each of those save buttons, shown above its note box.
+  const savedNotesFor = useRecordNotes(['setting'], isAdminRole);
 
   // UI state
   const [saving, setSaving] = useState(false);
@@ -310,7 +312,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
           updated_at: new Date().toISOString(),
         }).eq('id', appSettings.id);
         if (error) throw error;
-        await saveNote('system', 'Platform settings saved', noteFor('platform'));
+        await saveNote('system', 'Platform settings saved', noteFor('platform'), { type: 'setting', id: 'platform' });
         clearNote('platform');
         showToast('success', t('settings.platform_saved'));
       }
@@ -331,7 +333,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
       if (error) throw error;
       setSmsTemplates(prev => prev.map(t => t.type === type ? { ...t, sms_body: editedBodies[type] } : t));
       const label = smsTemplates.find(tpl => tpl.type === type)?.label || type;
-      await saveNote('system', `SMS template saved – ${label}`, noteFor(`sms:${type}`));
+      await saveNote('system', `SMS template saved – ${label}`, noteFor(`sms:${type}`), { type: 'setting', id: `sms:${type}` });
       clearNote(`sms:${type}`);
       showToast('success', t('settings.template_saved'));
     } catch (err: any) {
@@ -375,7 +377,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
       if (error) throw error;
       setEmailTemplates(prev => prev.map(t => t.type === type ? { ...t, subject: edit.subject, body: edit.body } : t));
       const label = emailTemplates.find(tpl => tpl.type === type)?.label || type;
-      await saveNote('system', `Email template saved – ${label}`, noteFor(`email:${type}`));
+      await saveNote('system', `Email template saved – ${label}`, noteFor(`email:${type}`), { type: 'setting', id: `email:${type}` });
       clearNote(`email:${type}`);
       showToast('success', t('settings.template_saved'));
     } catch (err: any) {
@@ -416,7 +418,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
         issueStartDay: Number(issueRules.issueStartDay),
         issueEndDay: Number(issueRules.issueEndDay),
       });
-      await saveNote('finance', 'Invoice settings saved (prices / issue rules)', noteFor('invoices'));
+      await saveNote('finance', 'Invoice settings saved (prices / issue rules)', noteFor('invoices'), { type: 'setting', id: 'invoices' });
       clearNote('invoices');
       showToast('success', t('settings.invoice_settings_saved'));
     } catch (err: any) {
@@ -436,7 +438,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
     try {
       await api.locations.save(names);
       setLocationRows(names);
-      await saveNote('people', `Locations saved – ${names.join(', ') || 'none'}`, noteFor('locations'));
+      await saveNote('people', `Locations saved – ${names.join(', ') || 'none'}`, noteFor('locations'), { type: 'setting', id: 'locations' });
       clearNote('locations');
       showToast('success', t('settings.locations_saved'));
     } catch (err: any) {
@@ -689,6 +691,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
                     <input type="text" className="glass-input w-full px-4 py-3 rounded-xl text-sm text-white placeholder:text-white/20" placeholder="Street, City, Country" value={platAddress} onChange={e => setPlatAddress(e.target.value)} />
                   </div>
                 </div>
+                <RecordNotesButton notes={savedNotesFor('setting', 'platform')} />
                 <NoteField value={noteFor('platform')} onChange={setNoteFor('platform')} />
               </div>
             </>
@@ -752,6 +755,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
                             </div>
                           </div>
                         )}
+                        <RecordNotesButton notes={savedNotesFor('setting', `sms:${tpl.type}`)} />
                         <NoteField value={noteFor(`sms:${tpl.type}`)} onChange={setNoteFor(`sms:${tpl.type}`)} />
                       </div>
                     ))}
@@ -856,6 +860,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
                               </div>
                             </div>
                           )}
+                          <RecordNotesButton notes={savedNotesFor('setting', `email:${tpl.type}`)} />
                           <NoteField value={noteFor(`email:${tpl.type}`)} onChange={setNoteFor(`email:${tpl.type}`)} />
                         </div>
                       );
@@ -969,6 +974,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
                       <p className="text-[11px] text-white/35 ml-1">{t('settings.issue_rules_hint')}</p>
                     </div>
 
+                    <RecordNotesButton notes={savedNotesFor('setting', 'invoices')} />
                     <NoteField value={noteFor('invoices')} onChange={setNoteFor('invoices')} />
                   </div>
                 )}
@@ -1032,6 +1038,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
                       </button>
                     </div>
 
+                    <RecordNotesButton notes={savedNotesFor('setting', 'locations')} />
                     <NoteField value={noteFor('locations')} onChange={setNoteFor('locations')} />
                   </div>
                 )}

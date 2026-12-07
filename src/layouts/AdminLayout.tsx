@@ -10,7 +10,7 @@ import {
   ShieldCheck, GraduationCap, ChevronRight, Loader2, AlertCircle, Presentation, StickyNote, VenetianMask
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { useUser } from '../context/UserContext';
+import { useUser, useModulePermissions } from '../context/UserContext';
 import { CommandPalette } from '../components/CommandPalette';
 import { SlideOver } from '../components/SlideOver';
 import { playPopSound } from '../utils/sound';
@@ -41,6 +41,8 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
   const scrollRef = useRef<HTMLDivElement>(null);
   const { language, setLanguage, t } = useLanguage();
   const { user, impersonator } = useUser();
+  // New User creates accounts: Students > create in a role (Superadmin > Roles).
+  const usersPerm = useModulePermissions('users');
   const pathname = usePathname();
   const [stoppingImpersonation, setStoppingImpersonation] = useState(false);
 
@@ -81,7 +83,7 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
     setStaffError('');
     try {
       await api.users.create(email.trim().toLowerCase(), firstName.trim(), lastName.trim(), accountRole, password);
-      await saveNote('people', `${accountRole === 'teacher' ? 'Teacher' : 'Admin'} account created – ${firstName.trim()} ${lastName.trim()}`, staffNote);
+      await saveNote('people', `${accountRole === 'teacher' ? 'Teacher' : 'Admin'} account created – ${firstName.trim()} ${lastName.trim()}`, staffNote, { type: 'account', id: email.trim().toLowerCase() });
       setStaffNote(EMPTY_NOTE);
       setStaffSuccess(`${accountRole === 'teacher' ? 'Teacher' : 'Admin'} account created. Temporary password: ${password}`);
     } catch (e: any) {
@@ -594,7 +596,7 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
               </AnimatePresence>
             </div>
             
-            {(role === 'admin' || role === 'superadmin') && (
+            {(role === 'admin' || role === 'superadmin') && (!usersPerm.isOverridden || usersPerm.canCreate) && (
               <button
                 onClick={openEnrollModal}
                 className="bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white px-4 py-2 rounded-full text-sm font-semibold flex items-center gap-2 hover:opacity-90 transition-all shadow-[0_0_20px_rgba(252,12,228,0.2)]"

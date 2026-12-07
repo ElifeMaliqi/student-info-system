@@ -6,8 +6,8 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useUser } from '../context/UserContext';
-import type { Program, Class, ClassEnrollment } from '../types';
-import { NoteField, EMPTY_NOTE, saveNote, useConfirm, type NoteValue } from '../components/NoteField';
+import type { Program, Class, ClassEnrollment, AdminNote } from '../types';
+import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 
 export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -47,6 +47,7 @@ export const AdminClasses: React.FC = () => {
   // Admins see classes read-only; only superadmins add, edit or delete.
   const { user } = useUser();
   const canManage = user?.role === 'superadmin';
+  const notesFor = useRecordNotes(['class'], user?.role === 'admin' || user?.role === 'superadmin');
   const [programs, setPrograms] = useState<Program[]>([]);
   const [classes, setClasses] = useState<ClassWithProgram[]>([]);
   const [teachers, setTeachers] = useState<StudentOption[]>([]);
@@ -98,7 +99,7 @@ export const AdminClasses: React.FC = () => {
       const now = new Date();
       const [enrs, statuses] = await Promise.all([
         api.classes.getEnrollments(cls.id),
-        api.classes.getMonthInvoiceStatuses(cls.id, now.getMonth() + 1, now.getFullYear()),
+        api.classes.getMonthInvoiceStatuses(cls.id, now.getMonth() + 1, now.getFullYear()).catch(() => ({} as Record<string, string>)),
       ]);
       setViewEnrollments(enrs);
       setViewStatuses(statuses);
@@ -234,7 +235,7 @@ export const AdminClasses: React.FC = () => {
           form.sessions,
           form.meetLink || null,
         );
-        await saveNote('academics', `Class edited – ${form.title.trim()}`, note);
+        await saveNote('academics', `Class edited – ${form.title.trim()}`, note, { type: 'class', id: editingClass.id });
         setNote(EMPTY_NOTE);
         await loadAll();
         setModalTab('students');
@@ -253,7 +254,7 @@ export const AdminClasses: React.FC = () => {
             [...selectedStudentIds].map(id => api.classes.enrollStudent(created.id, id))
           );
         }
-        await saveNote('academics', `Class created – ${form.title.trim()}${selectedStudentIds.size > 0 ? ` (${selectedStudentIds.size} student${selectedStudentIds.size !== 1 ? 's' : ''} enrolled)` : ''}`, note);
+        await saveNote('academics', `Class created – ${form.title.trim()}${selectedStudentIds.size > 0 ? ` (${selectedStudentIds.size} student${selectedStudentIds.size !== 1 ? 's' : ''} enrolled)` : ''}`, note, { type: 'class', id: created.id });
         setNote(EMPTY_NOTE);
         setCreatedClass(created);
         await loadAll();
@@ -295,7 +296,7 @@ export const AdminClasses: React.FC = () => {
     setError('');
     try {
       await api.classes.enrollStudent(classId, studentId);
-      await saveNote('academics', `Student enrolled in class – ${studentName} → ${className}`, enrollNote);
+      await saveNote('academics', `Student enrolled in class – ${studentName} → ${className}`, enrollNote, { type: 'class', id: classId });
       await loadEnrollments(classId);
     } catch (e: any) {
       setError(e.message || 'Failed to enroll student');
@@ -314,7 +315,7 @@ export const AdminClasses: React.FC = () => {
     setRemoving(enrollmentId);
     try {
       await api.classes.removeStudent(enrollmentId);
-      await saveNote('academics', `Student removed from class – ${studentName} ← ${className}`, removeNote);
+      await saveNote('academics', `Student removed from class – ${studentName} ← ${className}`, removeNote, { type: 'class', id: classId });
       setEnrollments(prev => prev.filter(e => e.id !== enrollmentId));
       if (classId) {
         const avail = await api.classes.getAvailableStudents(classId);
@@ -402,6 +403,7 @@ export const AdminClasses: React.FC = () => {
                     <ClassCard
                       key={cls.id}
                       cls={cls}
+                      notes={notesFor('class', cls.id)}
                       onOpen={() => openView(cls)}
                       onEdit={canManage ? () => openEdit(cls) : undefined}
                       onDelete={canManage ? () => setDeleteId(cls.id) : undefined}
@@ -945,11 +947,13 @@ export const AdminClasses: React.FC = () => {
 // Also used on the teacher profile page, which has no Edit/Delete buttons.
 export const ClassCard = ({
   cls,
+  notes,
   onOpen,
   onEdit,
   onDelete,
 }: {
   cls: ClassWithProgram;
+  notes?: AdminNote[];
   onOpen: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
@@ -964,6 +968,12 @@ export const ClassCard = ({
           </span>
         )}
       </div>
+      {notes && (
+        <RecordNotesButton
+          notes={notes}
+          className="p-1.5 rounded-lg border border-[#949ce4]/25 text-[#949ce4] hover:bg-[#949ce4]/10 transition-colors flex items-center gap-1 text-[11px] font-medium shrink-0"
+        />
+      )}
       {onEdit && onDelete && (
         <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
           <button

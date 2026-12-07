@@ -7,7 +7,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useModulePermissions, useUser } from '../context/UserContext';
 import { api } from '../services/api';
 import { Class, ClassSession, ClassEnrollment, Program } from '../types';
-import { NoteField, EMPTY_NOTE, saveNote, useConfirm, type NoteValue } from '../components/NoteField';
+import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -22,6 +22,7 @@ export default function AdminPrograms() {
   // Admins see degrees and classes read-only; only superadmins add, edit or delete.
   const { user } = useUser();
   const readOnly = user?.role === 'admin';
+  const notesFor = useRecordNotes(['degree', 'class'], user?.role === 'admin' || user?.role === 'superadmin');
   const permOverridden = perms.isOverridden || readOnly;
   const canCreate = perms.canCreate && !readOnly;
   const canUpdate = perms.canUpdate && !readOnly;
@@ -192,6 +193,7 @@ export default function AdminPrograms() {
     }
     try {
       setLoading(true);
+      let degreeId = editingDegree?.id;
       if (editingDegree) {
         await api.programs.update(editingDegree.id, {
           name: degreeForm.name.trim(),
@@ -201,15 +203,15 @@ export default function AdminPrograms() {
           capacity: degreeForm.capacity,
         });
       } else {
-        await api.programs.create({
+        degreeId = (await api.programs.create({
           name: degreeForm.name.trim(),
           description: degreeForm.description.trim(),
           duration: degreeForm.duration,
           price: degreeForm.price,
           capacity: degreeForm.capacity,
-        });
+        })).id;
       }
-      await saveNote('academics', `Degree ${editingDegree ? 'edited' : 'created'} – ${degreeForm.name.trim()}`, note);
+      await saveNote('academics', `Degree ${editingDegree ? 'edited' : 'created'} – ${degreeForm.name.trim()}`, note, { type: 'degree', id: degreeId });
       setShowDegreeModal(false);
       setEditingDegree(null);
       setDegreeForm({ name: '', description: '', duration: 12, price: 0, capacity: 30 });
@@ -280,6 +282,7 @@ export default function AdminPrograms() {
         endTime: s.endTime
       }));
 
+      let savedClassId = editingClassId;
       if (editingClassId) {
         await api.classes.update(
           editingClassId,
@@ -297,13 +300,14 @@ export default function AdminPrograms() {
           newClass.code,
           newClass.meetLink || null,
         );
+        savedClassId = created.id;
         if (createSelectedIds.size > 0) {
           await Promise.allSettled(
             [...createSelectedIds].map(id => api.classes.enrollStudent(created.id, id))
           );
         }
       }
-      await saveNote('academics', `Class ${editingClassId ? 'edited' : 'created'} – ${newClass.title}${!editingClassId && createSelectedIds.size > 0 ? ` (${createSelectedIds.size} student${createSelectedIds.size !== 1 ? 's' : ''} enrolled)` : ''}`, note);
+      await saveNote('academics', `Class ${editingClassId ? 'edited' : 'created'} – ${newClass.title}${!editingClassId && createSelectedIds.size > 0 ? ` (${createSelectedIds.size} student${createSelectedIds.size !== 1 ? 's' : ''} enrolled)` : ''}`, note, { type: 'class', id: savedClassId });
 
       setNewClass({
         title: '',
@@ -344,7 +348,7 @@ export default function AdminPrograms() {
     try {
       setLoading(true);
       await api.classes.assignTeacher(selectedClass.id, teacherId);
-      await saveNote('academics', `Teacher assigned – ${teacherName} → ${selectedClass.title}`, assignNote);
+      await saveNote('academics', `Teacher assigned – ${teacherName} → ${selectedClass.title}`, assignNote, { type: 'class', id: selectedClass.id });
       setSelectedClass({
         ...selectedClass,
         teacher_id: teacherId,
@@ -377,7 +381,7 @@ export default function AdminPrograms() {
     try {
       setLoading(true);
       await api.classes.enrollStudent(targetClassId, studentId);
-      await saveNote('academics', `Student enrolled in class – ${studentName} → ${className}`, enrollNote);
+      await saveNote('academics', `Student enrolled in class – ${studentName} → ${className}`, enrollNote, { type: 'class', id: targetClassId });
       await loadEnrollments(targetClassId);
       await loadAvailableStudents(targetClassId);
       if (showClassEditModal && modalClass) {
@@ -404,7 +408,7 @@ export default function AdminPrograms() {
     try {
       setLoading(true);
       await api.classes.removeStudent(enrollmentId);
-      await saveNote('academics', `Student removed from class – ${studentName} ← ${className}`, removeNote);
+      await saveNote('academics', `Student removed from class – ${studentName} ← ${className}`, removeNote, { type: 'class', id: targetClassId });
       await loadEnrollments(targetClassId);
       await loadAvailableStudents(targetClassId);
       if (showClassEditModal && modalClass) {
@@ -488,7 +492,7 @@ export default function AdminPrograms() {
     try {
       setLoading(true);
       await api.classes.update(selectedClass.id, inlineClassForm.title.trim(), inlineClassForm.teacherId, inlineClassForm.sessions);
-      await saveNote('academics', `Class edited – ${inlineClassForm.title.trim()}`, note);
+      await saveNote('academics', `Class edited – ${inlineClassForm.title.trim()}`, note, { type: 'class', id: selectedClass.id });
       await loadClasses();
       const refreshed = await api.classes.getByProgram(selectedProgram!);
       const updatedClass = refreshed.find(c => c.id === selectedClass.id) || null;
@@ -593,6 +597,11 @@ export default function AdminPrograms() {
                     <p>{t('programs.price_label').replace('{n}', program.price.toLocaleString())}</p>
                   </div>
                 </button>
+                {notesFor('degree', program.id).length > 0 && (
+                  <div className="mt-3">
+                    <RecordNotesButton notes={notesFor('degree', program.id)} />
+                  </div>
+                )}
               </motion.div>
             ))}
           </div>
@@ -813,6 +822,8 @@ export default function AdminPrograms() {
                     <td className="py-3 px-3 text-white/70 max-w-[280px] truncate" title={formatSchedule(cls.sessions)}>{formatSchedule(cls.sessions)}</td>
                     <td className="py-3 px-3 text-white/70">{selectedProgram}</td>
                     <td className="py-3 px-3">
+                      <div className="flex items-center gap-2">
+                      <RecordNotesButton notes={notesFor('class', cls.id)} />
                       {!readOnly && <div className="flex items-center gap-2">
                         <button
                           onClick={() => { void openClassEditModal(cls); }}
@@ -827,6 +838,7 @@ export default function AdminPrograms() {
                           {t('programs.remove')}
                         </button>
                       </div>}
+                      </div>
                     </td>
                   </motion.tr>
                 ))}
@@ -864,6 +876,10 @@ export default function AdminPrograms() {
               )}
             </div>
             <div className="flex items-center gap-2">
+              <RecordNotesButton
+                notes={notesFor('class', selectedClass.id)}
+                className="px-3 py-2 rounded-lg border border-[#949ce4]/30 text-sm text-[#949ce4] hover:bg-[#949ce4]/10 transition-colors flex items-center gap-2"
+              />
               {(!permOverridden || canUpdate) && (
                 <button
                   onClick={() => {

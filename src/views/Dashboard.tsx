@@ -13,7 +13,7 @@ interface DashStats {
   totalStudents: number;
   totalClasses: number;
   totalTeachers: number;
-  monthlyRevenue: number;
+  monthlyRevenue: number | null; // null: not readable (e.g. Finance off in their role)
 }
 
 interface RecentStudent {
@@ -26,9 +26,9 @@ interface RecentStudent {
 }
 
 interface AttentionData {
-  unpaidInvoices: number;
+  unpaidInvoices: number | null;
   studentsLeft: number;
-  avgAttendance: number;
+  avgAttendance: number | null;
 }
 
 export default function Dashboard() {
@@ -63,16 +63,16 @@ export default function Dashboard() {
         const { count: studentCount } = studentRes;
         const { count: classCount } = classRes;
         const { count: teacherCount } = teacherRes;
-        const { data: attData } = attendanceRes;
-        const { data: paidData } = paidRes;
+        const { data: attData, error: attError } = attendanceRes;
+        const { data: paidData, error: paidError } = paidRes;
         const { data: enrollments } = enrollmentsRes;
-        const { count: unpaidInv } = unpaidRes;
+        const { count: unpaidInv, error: unpaidError } = unpaidRes;
         const { count: leftCount } = leftRes;
 
         let attTotal = 0, attPresent = 0;
         (attData || []).forEach((r: any) => { attTotal++; if (r.status === 'present' || r.status === 'late') attPresent++; });
-        const avgAtt = attTotal > 0 ? Math.round((attPresent / attTotal) * 1000) / 10 : 0;
-        const monthRev = (paidData || []).reduce((sum: number, r: any) => sum + parseFloat(r.amount), 0);
+        const avgAtt = attError ? null : attTotal > 0 ? Math.round((attPresent / attTotal) * 1000) / 10 : 0;
+        const monthRev = paidError ? null : (paidData || []).reduce((sum: number, r: any) => sum + parseFloat(r.amount), 0);
 
         setStats({ totalStudents: studentCount || 0, totalClasses: classCount || 0, totalTeachers: teacherCount || 0, monthlyRevenue: monthRev });
 
@@ -101,7 +101,7 @@ export default function Dashboard() {
         }
         setRecentStudents(recent);
 
-        setAttention({ unpaidInvoices: unpaidInv || 0, studentsLeft: leftCount || 0, avgAttendance: avgAtt });
+        setAttention({ unpaidInvoices: unpaidError ? null : unpaidInv || 0, studentsLeft: leftCount || 0, avgAttendance: avgAtt });
       } catch (err) {
         console.error('Dashboard load error:', err);
       } finally {
@@ -149,15 +149,15 @@ export default function Dashboard() {
             { label: 'dash.total_students', value: stats.totalStudents.toLocaleString(), icon: Users, color: 'text-blue-400', path: '/students' },
             { label: 'dash.total_classes', value: String(stats.totalClasses), icon: BookOpen, color: 'text-purple-400', path: '/classes' },
             { label: 'dash.total_teachers', value: String(stats.totalTeachers), icon: GraduationCap, color: 'text-emerald-400', path: '/teachers' },
-            { label: 'dash.monthly_revenue', value: `€${stats.monthlyRevenue.toLocaleString()}`, icon: CreditCard, color: 'text-amber-400', path: '/finance' },
+            { label: 'dash.monthly_revenue', value: stats.monthlyRevenue == null ? '–' : `€${stats.monthlyRevenue.toLocaleString()}`, icon: CreditCard, color: 'text-amber-400', path: stats.monthlyRevenue == null ? '' : '/finance' },
           ].map((stat, i) => (
             <motion.div
               key={stat.label}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: i * 0.1 }}
-              onClick={() => router.push(stat.path)}
-              className="glass-card p-5 rounded-2xl flex flex-col gap-4 group cursor-pointer"
+              onClick={() => { if (stat.path) router.push(stat.path); }}
+              className={`glass-card p-5 rounded-2xl flex flex-col gap-4 group ${stat.path ? 'cursor-pointer' : ''}`}
             >
               <div className="flex justify-between items-start">
                 <div className={`w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center border border-white/5 group-hover:scale-110 transition-transform duration-300`}>
@@ -190,9 +190,9 @@ export default function Dashboard() {
             <h2 className="font-display text-lg font-medium text-amber-400">Needs Attention</h2>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div onClick={() => router.push('/finance')} className="bg-black/20 rounded-2xl p-4 border border-white/5 flex items-center justify-between group cursor-pointer hover:bg-black/40 transition-colors">
+            <div onClick={() => { if (attention.unpaidInvoices != null) router.push('/finance'); }} className="bg-black/20 rounded-2xl p-4 border border-white/5 flex items-center justify-between group cursor-pointer hover:bg-black/40 transition-colors">
               <div>
-                <div className="text-2xl font-display font-medium text-white mb-1">{attention.unpaidInvoices}</div>
+                <div className="text-2xl font-display font-medium text-white mb-1">{attention.unpaidInvoices ?? '–'}</div>
                 <div className="text-xs text-white/50 uppercase tracking-wider">Unpaid Invoices</div>
               </div>
               <ArrowUpRight className="w-4 h-4 text-white/20 group-hover:text-amber-400 transition-colors" />
@@ -204,9 +204,9 @@ export default function Dashboard() {
               </div>
               <ArrowUpRight className="w-4 h-4 text-white/20 group-hover:text-amber-400 transition-colors" />
             </div>
-            <div onClick={() => router.push('/attendance')} className="bg-black/20 rounded-2xl p-4 border border-white/5 flex items-center justify-between group cursor-pointer hover:bg-black/40 transition-colors">
+            <div onClick={() => { if (attention.avgAttendance != null) router.push('/attendance'); }} className="bg-black/20 rounded-2xl p-4 border border-white/5 flex items-center justify-between group cursor-pointer hover:bg-black/40 transition-colors">
               <div>
-                <div className="text-2xl font-display font-medium text-white mb-1">{attention.avgAttendance}%</div>
+                <div className="text-2xl font-display font-medium text-white mb-1">{attention.avgAttendance == null ? '–' : `${attention.avgAttendance}%`}</div>
                 <div className="text-xs text-white/50 uppercase tracking-wider">Average Attendance</div>
               </div>
               <ArrowUpRight className="w-4 h-4 text-white/20 group-hover:text-amber-400 transition-colors" />
