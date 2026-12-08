@@ -6,7 +6,7 @@ import {
   Search, Plus, Filter, FileText, CheckCircle, XCircle, Clock,
   ChevronLeft, ChevronRight, Download, Loader2, AlertCircle, UserPlus,
   GraduationCap, BarChart2, CheckCircle2, X, Upload, Pencil, Trash2,
-  Check, RefreshCw,
+  Check, RefreshCw, HelpCircle,
 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useLanguage } from '../context/LanguageContext';
@@ -113,6 +113,7 @@ export default function Students() {
   // Only admins/superadmins may edit or delete student records.
   const isPrivileged = user?.role === 'admin' || user?.role === 'superadmin';
   const notesFor = useRecordNotes(['student'], isPrivileged);
+  const { canCreate: canCreateInvoices } = useModulePermissions('finance');
   // Only superadmins may change a student's monthly price; admins see it disabled.
   const isSuperadmin = user?.role === 'superadmin';
   const [view, setView] = useState<'list' | 'add' | 'success'>('list');
@@ -155,6 +156,7 @@ export default function Students() {
     enrollmentDate: '',
   });
   const [savingEdit, setSavingEdit] = useState(false);
+  const [pastInvoices, setPastInvoices] = useState(false); // create the past months' invoices as paid
   // Edit form: degree + class enrollment
   const [editProgram, setEditProgram] = useState('');
   const [editClasses, setEditClasses] = useState<{ classId: string; className: string }[]>([]); // desired enrollment
@@ -624,8 +626,23 @@ export default function Students() {
       .finally(() => setLoadingEditClasses(false));
   };
 
+  // Past months the new enrollment date adds ("Sep 2026 – Nov 2026"); '' unless the date was
+  // changed to last month or earlier. Invoices belong to a class, so one is needed.
+  const pastInvoiceMonths = (() => {
+    const date = editForm.enrollmentDate;
+    if (!isPrivileged || !canCreateInvoices || !editingStudent || editClasses.length === 0) return '';
+    if (!date || date < '2020-01-01' || date === editingStudent.enrollmentDate) return '';
+    const now = new Date();
+    const first = toDate(date);
+    const last = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    if (first >= new Date(now.getFullYear(), now.getMonth(), 1)) return '';
+    const label = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    return label(first) === label(last) ? label(last) : `${label(first)} – ${label(last)}`;
+  })();
+
   const handleEditOpen = (student: AdminStudent) => {
     setEditingStudent(student);
+    setPastInvoices(false);
     setEditForm({
       firstName: student.firstName,
       lastName: student.lastName,
@@ -697,7 +714,11 @@ export default function Students() {
         ...toUnenroll.map(id => api.classes.unenrollStudent(id, editingStudent.id)),
       ]);
 
-      await saveNote('people', `Student edited – ${editForm.firstName.trim()} ${editForm.lastName.trim()}`, note, { type: 'student', id: editingStudent.id });
+      // After the price and classes are saved: the invoices use both.
+      const created = pastInvoiceMonths && pastInvoices ? await api.finance.createBackdatedInvoices(editingStudent.id) : { past: 0, current: 0 };
+      const invoiceLog = created.past + created.current > 0 ? ` (invoices created: ${created.past} paid, ${created.current} not paid)` : '';
+
+      await saveNote('people', `Student edited – ${editForm.firstName.trim()} ${editForm.lastName.trim()}${invoiceLog}`, note, { type: 'student', id: editingStudent.id });
       if (editReturnId) { closeEdit(); return; }
       setEditingStudent(null);
       await loadStudents();
@@ -2117,6 +2138,25 @@ export default function Students() {
                       className="glass-input w-full px-3 py-2.5 rounded-xl text-sm"
                     />
                     <p className="text-[10px] text-white/30 mt-1 ml-1">{t('students.enrollment_date_hint')}</p>
+                    {pastInvoiceMonths && (
+                      <div className="flex items-center gap-2 mt-2 ml-1">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={pastInvoices}
+                            onChange={(e) => setPastInvoices(e.target.checked)}
+                            className="w-4 h-4 rounded border-white/20 bg-white/5 text-[#fc0ce4] focus:ring-[#fc0ce4]/30 focus:ring-offset-0 cursor-pointer accent-[#fc0ce4]"
+                          />
+                          <span className="text-xs text-white/60">{t('students.past_invoices')} ({pastInvoiceMonths})</span>
+                        </label>
+                        <button type="button" aria-label={t('students.past_invoices_tip')} className="relative group/tip text-white/40 hover:text-white transition-colors cursor-help">
+                          <HelpCircle className="w-4 h-4" />
+                          <span role="tooltip" className="hidden group-hover/tip:block group-focus/tip:block absolute bottom-full right-0 mb-2 w-72 p-3 rounded-xl bg-[#0f0f0f] border border-white/10 shadow-xl text-left text-xs font-normal text-white/70 z-10">
+                            {t('students.past_invoices_tip')}
+                          </span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
