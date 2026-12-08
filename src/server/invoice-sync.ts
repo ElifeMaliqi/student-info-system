@@ -28,6 +28,32 @@ function generateInvoiceId(year: number, month: number): string {
   return `INV-${year}${String(month).padStart(2, '0')}-${rand}`;
 }
 
+const INVOICE_COLS = ['enrollment_id', 'student_id', 'class_id', 'invoice_id', 'title', 'month', 'year', 'due_date', 'amount', 'discount_percent', 'status', 'is_manual'];
+
+async function loadSettings(client: PoolClient): Promise<any> {
+  const { rows } = await client.query('SELECT * FROM invoice_settings LIMIT 1');
+  return rows[0] || { default_amount: 60, title_template: '{class} - {month}', discount_percent: 0, due_day: 1, age_prices: [] };
+}
+
+/** One class's invoice for one month: student override, else the price for their age, else the default. */
+function buildInvoice(enr: any, ovr: any, s: any, agePrices: ReturnType<typeof parseAgePrices>, y: number, m: number) {
+  const baseAmount = ovr?.custom_amount != null
+    ? parseFloat(ovr.custom_amount)
+    : priceForAge(effectiveAge(enr.age, enr.date_of_birth), agePrices, parseFloat(s.default_amount));
+  const discount = ovr?.custom_discount_percent != null ? parseFloat(ovr.custom_discount_percent) : parseFloat(s.discount_percent);
+  const dueDay = Math.min(ovr?.custom_due_day != null ? parseInt(ovr.custom_due_day) : parseInt(s.due_day), 28);
+  const titleTpl = ovr?.custom_title_template || (s.title_template as string);
+  const className = enr.class_title || 'Class';
+  const title = titleTpl
+    .replace('{class}', className)
+    .replace('{month}', `${MONTHS[m - 1]} ${y}`);
+  const dueM = m === 12 ? 1 : m + 1;
+  const dueY = m === 12 ? y + 1 : y;
+  const dueDate = `${dueY}-${String(dueM).padStart(2, '0')}-${String(dueDay).padStart(2, '0')}`;
+  const amount = Math.round(baseAmount * (1 - discount / 100) * 100) / 100;
+  return { className, title, dueDate, amount, discount, invoiceId: generateInvoiceId(y, m) };
+}
+
 /**
  * Auto-generate missing invoices. Only the current month is issued: a month is issued
  * between issue_start_day and issue_end_day. A NEW student (this is their first month in
@@ -53,8 +79,7 @@ export async function syncInvoices(): Promise<void> {
 
 async function runSync(client: PoolClient): Promise<void> {
   // 1. Settings (global defaults)
-  const { rows: settingsRows } = await client.query('SELECT * FROM invoice_settings LIMIT 1');
-  const s = settingsRows[0] || { default_amount: 60, title_template: '{class} - {month}', discount_percent: 0, due_day: 1, age_prices: [] };
+  const s = await loadSettings(client);
   const agePrices = parseAgePrices(s.age_prices);
 
   // 2. Per-student overrides
@@ -136,48 +161,28 @@ async function runSync(client: PoolClient): Promise<void> {
     const y = curYear;
     const m = curMonth;
     if (existingKeys.has(`${enr.id}-${m}-${y}`)) continue;
-    const className = enr.class_title || 'Class';
     const studentName = enr.profile_id ? `${enr.first_name || ''} ${enr.last_name || ''}`.trim() : 'Student';
     const studentEmail = enr.email || '';
     const studentPhone = enr.phone || '';
 
-    // Resolve per-student override, else the price for the student's age, else the default
-    const ovr = ovrMap.get(enr.student_id);
-    const baseAmount = ovr?.custom_amount != null
-      ? parseFloat(ovr.custom_amount)
-      : priceForAge(effectiveAge(enr.age, enr.date_of_birth), agePrices, parseFloat(s.default_amount));
-    const disc = ovr?.custom_discount_percent != null ? parseFloat(ovr.custom_discount_percent) : parseFloat(s.discount_percent);
-    const dueDay = Math.min(ovr?.custom_due_day != null ? parseInt(ovr.custom_due_day) : parseInt(s.due_day), 28);
-    const titleTpl = ovr?.custom_title_template || (s.title_template as string);
-    const amount = baseAmount * (1 - disc / 100);
-
-    const title = titleTpl
-      .replace('{class}', className)
-      .replace('{month}', `${MONTHS[m - 1]} ${y}`);
-    const dueM = m === 12 ? 1 : m + 1;
-    const dueY = m === 12 ? y + 1 : y;
-    const dueDate = `${dueY}-${String(dueM).padStart(2, '0')}-${String(dueDay).padStart(2, '0')}`;
-    const roundedAmount = Math.round(amount * 100) / 100;
-    const invoiceId = generateInvoiceId(y, m);
-    toInsert.push([enr.id, enr.student_id, enr.class_id, invoiceId, title, m, y, dueDate, roundedAmount, disc, 'not_paid', false]);
+    const { className, title, dueDate, amount, discount, invoiceId } = buildInvoice(enr, ovrMap.get(enr.student_id), s, agePrices, y, m);
+    toInsert.push([enr.id, enr.student_id, enr.class_id, invoiceId, title, m, y, dueDate, amount, discount, 'not_paid', false]);
 
     if (studentEmail) {
       pendingInvoiceEmails.push({
         studentEmail, studentName, className, invoiceTitle: title, invoiceId,
-        amount: roundedAmount, dueDate, status: 'not_paid', mode: 'created',
+        amount, dueDate, status: 'not_paid', mode: 'created',
       });
     }
     if (studentPhone) {
       pendingInvoiceSms.push({
-        studentPhone, studentName, className, amount: roundedAmount, dueDate, status: 'not_paid', mode: 'created',
+        studentPhone, studentName, className, amount, dueDate, status: 'not_paid', mode: 'created',
       });
     }
   }
 
   if (toInsert.length > 0) {
-    const cols = ['enrollment_id', 'student_id', 'class_id', 'invoice_id', 'title', 'month', 'year', 'due_date', 'amount', 'discount_percent', 'status', 'is_manual'];
-    const values = toInsert.map((row, i) => `(${row.map((_: unknown, j: number) => `$${i * cols.length + j + 1}`).join(', ')})`);
-    await client.query(`INSERT INTO invoices (${cols.join(', ')}) VALUES ${values.join(', ')}`, toInsert.flat());
+    await insertInvoices(client, toInsert);
 
     // Send one email per newly generated invoice without blocking invoice creation.
     if (pendingInvoiceEmails.length > 0) {
@@ -207,6 +212,99 @@ async function runSync(client: PoolClient): Promise<void> {
     `UPDATE invoices SET status = 'not_paid' WHERE status = 'overdue' AND deleted_at IS NULL AND due_date >= $1`,
     [todayStr]
   );
+}
+
+async function insertInvoices(client: PoolClient, rows: any[][]): Promise<void> {
+  const values = rows.map((row, i) => `(${row.map((_: unknown, j: number) => `$${i * INVOICE_COLS.length + j + 1}`).join(', ')})`);
+  await client.query(`INSERT INTO invoices (${INVOICE_COLS.join(', ')}) VALUES ${values.join(', ')}`, rows.flat());
+}
+
+/**
+ * For a student whose enrollment date was moved back to an earlier month: creates the missing
+ * invoices from that month up to last month, already paid and without any email or SMS, and
+ * the current month's as a normal unpaid invoice that is emailed / texted like the sync's
+ * (the sync itself would miss it once the issue window has closed; before the window opens it
+ * is left to the sync). Like the sync, the enrollment date only counts for the classes from
+ * the student's first month. A month is skipped when the class already has an invoice for it
+ * (removed ones included) or when an imported payment covers it, so nothing is counted twice.
+ */
+export async function createBackdatedInvoices(client: PoolClient, studentId: string): Promise<{ past: number; current: number }> {
+  const toInsert: any[][] = [];
+  const toNotify: Record<string, unknown>[] = [];
+  await client.query('BEGIN');
+  try {
+    // Waits for a running sync (and a second save), so no month is created twice.
+    await client.query('SELECT pg_advisory_xact_lock($1)', [SYNC_LOCK_KEY]);
+    const { rows: [student] } = await client.query(
+      `SELECT first_name, last_name, email, phone, age, date_of_birth, enrollment_date
+         FROM profiles WHERE id = $1 AND role = 'student'`,
+      [studentId]
+    );
+    if (student?.enrollment_date) {
+      const s = await loadSettings(client);
+      const agePrices = parseAgePrices(s.age_prices);
+      const { rows: [ovr] } = await client.query('SELECT * FROM student_invoice_overrides WHERE student_id = $1', [studentId]);
+      const { rows: enrollments } = await client.query(
+        `SELECT ce.id, ce.class_id, ce.enrolled_at, c.title AS class_title
+           FROM class_enrollments ce
+           LEFT JOIN classes c ON c.id = ce.class_id
+          WHERE ce.student_id = $1 AND ce.enrolled_at IS NOT NULL`,
+        [studentId]
+      );
+      const { rows: existing } = await client.query(
+        'SELECT enrollment_id, month, year, is_manual, deleted_at FROM invoices WHERE student_id = $1',
+        [studentId]
+      );
+      const invoiced = new Set(existing.map((r: any) => `${r.enrollment_id}-${r.month}-${r.year}`));
+      const imported = new Set(
+        existing.filter((r: any) => r.is_manual && !r.enrollment_id && !r.deleted_at).map((r: any) => `${r.month}-${r.year}`)
+      );
+
+      const monthIdx = (d: Date) => { const sd = schoolDate(d); return sd.y * 12 + sd.m - 1; };
+      const joinMonth = (enr: any) => monthIdx(new Date(enr.enrolled_at));
+      const firstJoinMonth = Math.min(...enrollments.map(joinMonth));
+      // The invoices table starts at 2020.
+      const startIdx = Math.max(monthIdx(new Date(student.enrollment_date)), 2020 * 12);
+      const curIdx = monthIdx(new Date());
+      const lastIdx = schoolDate(new Date()).day >= (s.issue_start_day ?? 1) ? curIdx : curIdx - 1;
+
+      for (const enr of enrollments) {
+        // Nothing to catch up on unless the date is in an earlier month.
+        if (joinMonth(enr) !== firstJoinMonth || startIdx >= curIdx) continue;
+        for (let idx = startIdx; idx <= lastIdx; idx++) {
+          const y = Math.floor(idx / 12);
+          const m = (idx % 12) + 1;
+          if (invoiced.has(`${enr.id}-${m}-${y}`) || imported.has(`${m}-${y}`)) continue;
+          const inv = buildInvoice({ ...enr, ...student }, ovr, s, agePrices, y, m);
+          const status = idx === curIdx ? 'not_paid' : 'paid';
+          toInsert.push([enr.id, studentId, enr.class_id, inv.invoiceId, inv.title, m, y, inv.dueDate, inv.amount, inv.discount, status, false]);
+          if (idx === curIdx) {
+            toNotify.push({
+              studentEmail: student.email, studentPhone: student.phone,
+              studentName: `${student.first_name || ''} ${student.last_name || ''}`.trim(),
+              className: inv.className, invoiceTitle: inv.title, invoiceId: inv.invoiceId,
+              amount: inv.amount, dueDate: inv.dueDate, status, mode: 'created',
+            });
+          }
+        }
+      }
+      if (toInsert.length > 0) await insertInvoices(client, toInsert);
+    }
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  }
+
+  // Sent in the background: saving the student doesn't wait for it or fail because of it.
+  Promise.allSettled(toNotify.flatMap((n) => [
+    ...(n.studentEmail ? [sendInvoiceEmail(n)] : []),
+    ...(n.studentPhone ? [sendInvoiceSms(n, 'invoice')] : []),
+  ])).then((results) => {
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed > 0) console.warn(`Failed to send ${failed} invoice message(s) out of ${results.length}.`);
+  });
+  return { past: toInsert.length - toNotify.length, current: toNotify.length };
 }
 
 /** Runs the sync at server start and every hour, so invoices go out even if nobody opens Finance. */

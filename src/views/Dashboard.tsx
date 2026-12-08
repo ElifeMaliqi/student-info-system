@@ -54,8 +54,7 @@ export default function Dashboard() {
           supabase
             .from('class_enrollments')
             .select('student_id, enrolled_at, status, class:classes(program_id)')
-            .order('enrolled_at', { ascending: false })
-            .limit(5),
+            .order('enrolled_at', { ascending: false }),
           supabase.from('invoices').select('id', { count: 'exact', head: true }).in('status', ['not_paid', 'partial', 'overdue']).is('deleted_at', null),
           supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'student').eq('is_archived', true).gte('archived_at', monthStart),
         ]);
@@ -79,13 +78,21 @@ export default function Dashboard() {
         const studentIds = [...new Set((enrollments || []).map((e: any) => e.student_id))];
         // An empty list is fine: the query layer renders `in ()` as false. The old
         // '__none__' placeholder isn't a valid uuid and made Postgres reject the query.
-        const { data: profiles } = await supabase.from('profiles').select('id, first_name, last_name, avatar_url').in('id', studentIds);
-        type ProfileRow = { id: string; first_name: string; last_name: string; avatar_url: string | null };
+        const { data: profiles } = await supabase.from('profiles').select('id, first_name, last_name, avatar_url, enrollment_date').in('id', studentIds);
+        type ProfileRow = { id: string; first_name: string; last_name: string; avatar_url: string | null; enrollment_date: string | null };
         const profileMap = new Map(((profiles || []) as ProfileRow[]).map((p) => [p.id, p] as const));
+
+        // An enrollment date set on the student (Students > Edit) replaces the day they were added to a class.
+        const enrolledOn = (e: any): Date => {
+          const set = profileMap.get(e.student_id)?.enrollment_date;
+          return new Date(set ? `${set}T00:00:00` : e.enrolled_at);
+        };
+        const byDate = [...(enrollments || [])].sort((a: any, b: any) => enrolledOn(b).getTime() - enrolledOn(a).getTime());
 
         const recent: RecentStudent[] = [];
         const seen = new Set<string>();
-        for (const e of (enrollments || [])) {
+        for (const e of byDate) {
+          if (recent.length === 5) break;
           if (seen.has(e.student_id)) continue;
           seen.add(e.student_id);
           const p = profileMap.get(e.student_id);
@@ -95,7 +102,7 @@ export default function Dashboard() {
             name: `${p.first_name} ${p.last_name}`,
             program: (e.class as any)?.program_id || 'N/A',
             status: e.status === 'active' ? 'Active' : 'Pending',
-            date: new Date(e.enrolled_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+            date: enrolledOn(e).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
             avatar: p.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${e.student_id}`,
           });
         }

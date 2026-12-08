@@ -711,6 +711,18 @@ export const api = {
       }
     },
 
+    /** Invoices from the student's enrollment date: past months already paid (nothing sent), the current month unpaid. */
+    createBackdatedInvoices: async (studentId: string): Promise<{ past: number; current: number }> => {
+      const res = await fetch('/api/invoices/backdated', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ studentId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'The student was saved, but creating the invoices failed');
+      return json;
+    },
+
     /* ─── Invoices CRUD ─── */
     getInvoices: async (studentUserId?: string): Promise<Invoice[]> => {
       let query = supabase
