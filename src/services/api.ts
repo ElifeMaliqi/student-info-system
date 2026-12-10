@@ -4634,8 +4634,8 @@ export const api = {
       let example: string[];
 
       if (role === 'student') {
-        headers = ['Name *', 'Surname *', 'Email *', 'Phone Number', 'Status', 'Program', 'Parent First Name', 'Secondary Phone', 'Location', 'Password', 'Class Code'];
-        example = ['John', 'Smith', 'john.smith@example.com', '+383441234567', 'active', 'Computer Science', '', '', '', '', ''];
+        headers = ['Name *', 'Surname *', 'Email *', 'Phone Number', 'Status', 'Program', 'Parent First Name', 'Age', 'Date of Birth', 'Secondary Phone', 'Location', 'Password', 'Class Code'];
+        example = ['John', 'Smith', 'john.smith@example.com', '+383441234567', 'active', 'Computer Science', '', '', '2010-05-14', '', '', '', ''];
       } else if (role === 'teacher') {
         headers = ['First Name', 'Last Name', 'Email', 'Role', 'Password', 'Phone', 'Specialization'];
         example = ['Sarah', 'Johnson', 'sarah.j@example.com', 'teacher', 'FMA#2026', '+383441234568', 'Mathematics'];
