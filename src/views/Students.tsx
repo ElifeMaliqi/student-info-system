@@ -34,7 +34,7 @@ type AdminStudent = {
   dateOfBirth: string | null;
   enrollmentDate: string | null; // set by an admin; null = the day they enrolled
   avatar: string;
-  classes: { classId: string; className: string; programId: string; programName: string; enrolledAt: string }[];
+  classes: { classId: string; className: string; classCode: string; programId: string; programName: string; enrolledAt: string }[];
   programs: { programId: string; programName: string }[];
   attStats: { total: number; present: number; late: number; absent: number } | null;
 };
@@ -343,16 +343,19 @@ export default function Students() {
     if (dataToExport.length === 0) return;
     exportCsv({
       filename: 'students',
-      headers: ['first_name', 'last_name', 'parent_first_name', 'email', 'phone', 'secondary_phone', 'location', 'degree'],
+      headers: ['first_name', 'last_name', 'parent_first_name', 'age', 'date_of_birth', 'email', 'phone', 'secondary_phone', 'location', 'degree', 'class_code'],
       rows: dataToExport.map(s => [
         s.firstName,
         s.lastName,
         s.parentFirstName || '',
+        effectiveAge(s.age, s.dateOfBirth) ?? '',
+        s.dateOfBirth?.slice(0, 10) || '',
         s.email,
         s.phone || '',
         s.secondaryPhone || '',
         s.location || '',
         s.programs.map(p => p.programName).join('; '),
+        s.classes.map(c => c.classCode).filter(Boolean).join('; '),
       ]),
     });
   };

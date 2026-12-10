@@ -1884,7 +1884,7 @@ export const api = {
       dateOfBirth: string | null;
       enrollmentDate: string | null;
       avatar: string;
-      classes: { classId: string; className: string; programId: string; programName: string; enrolledAt: string }[];
+      classes: { classId: string; className: string; classCode: string; programId: string; programName: string; enrolledAt: string }[];
       programs: { programId: string; programName: string }[];
       attStats: { total: number; present: number; late: number; absent: number } | null;
     }[]> => {
@@ -1924,6 +1924,7 @@ export const api = {
           class:classes!class_enrollments_class_id_fkey(
             id,
             title,
+            code,
             program_id
           )
         `)
@@ -1989,13 +1990,14 @@ export const api = {
       }
 
       // Build enrollment map keyed by student
-      const enrMap: Record<string, { classId: string; className: string; programId: string; programName: string; enrolledAt: string }[]> = {};
+      const enrMap: Record<string, { classId: string; className: string; classCode: string; programId: string; programName: string; enrolledAt: string }[]> = {};
       (enrollments || []).forEach((e: any) => {
         if (!e.class) return;
         if (!enrMap[e.student_id]) enrMap[e.student_id] = [];
         enrMap[e.student_id].push({
           classId:     e.class.id,
           className:   e.class.title,
+          classCode:   e.class.code || '',
           programId:   e.class.program_id || '',
           programName: e.class.program_id || 'Unknown',
           enrolledAt:  e.enrolled_at,
