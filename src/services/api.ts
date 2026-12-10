@@ -1884,7 +1884,7 @@ export const api = {
       dateOfBirth: string | null;
       enrollmentDate: string | null;
       avatar: string;
-      classes: { classId: string; className: string; programId: string; programName: string; enrolledAt: string }[];
+      classes: { classId: string; className: string; classCode: string; programId: string; programName: string; enrolledAt: string }[];
       programs: { programId: string; programName: string }[];
       attStats: { total: number; present: number; late: number; absent: number } | null;
     }[]> => {
@@ -1924,6 +1924,7 @@ export const api = {
           class:classes!class_enrollments_class_id_fkey(
             id,
             title,
+            code,
             program_id
           )
         `)
@@ -1989,13 +1990,14 @@ export const api = {
       }
 
       // Build enrollment map keyed by student
-      const enrMap: Record<string, { classId: string; className: string; programId: string; programName: string; enrolledAt: string }[]> = {};
+      const enrMap: Record<string, { classId: string; className: string; classCode: string; programId: string; programName: string; enrolledAt: string }[]> = {};
       (enrollments || []).forEach((e: any) => {
         if (!e.class) return;
         if (!enrMap[e.student_id]) enrMap[e.student_id] = [];
         enrMap[e.student_id].push({
           classId:     e.class.id,
           className:   e.class.title,
+          classCode:   e.class.code || '',
           programId:   e.class.program_id || '',
           programName: e.class.program_id || 'Unknown',
           enrolledAt:  e.enrolled_at,
@@ -2349,7 +2351,7 @@ export const api = {
     // and mirrors the archived state for students imported as inactive.
     applyImportedInfo: async (
       email: string,
-      info: { program?: string; location?: string; phone?: string; secondaryPhone?: string; parentFirstName?: string; isArchived?: boolean },
+      info: { program?: string; location?: string; phone?: string; secondaryPhone?: string; parentFirstName?: string; age?: number | null; dateOfBirth?: string | null; isArchived?: boolean },
     ): Promise<void> => {
       const payload: Record<string, unknown> = { is_archived: info.isArchived ?? false };
       if (info.program?.trim()) payload.program = info.program.trim();
@@ -2357,6 +2359,8 @@ export const api = {
       if (info.phone?.trim()) payload.phone = info.phone.trim();
       if (info.secondaryPhone?.trim()) payload.secondary_phone = info.secondaryPhone.trim();
       if (info.parentFirstName?.trim()) payload.parent_first_name = info.parentFirstName.trim();
+      if (info.age != null) payload.age = info.age;
+      if (info.dateOfBirth) payload.date_of_birth = info.dateOfBirth;
       const { error } = await supabase
         .from('registration_applications')
         .update(payload)
@@ -4630,8 +4634,8 @@ export const api = {
       let example: string[];
 
       if (role === 'student') {
-        headers = ['Name *', 'Surname *', 'Email *', 'Phone Number', 'Status', 'Program', 'Parent First Name', 'Secondary Phone', 'Location', 'Password', 'Class Code'];
-        example = ['John', 'Smith', 'john.smith@example.com', '+383441234567', 'active', 'Computer Science', '', '', '', '', ''];
+        headers = ['Name *', 'Surname *', 'Email *', 'Phone Number', 'Status', 'Program', 'Parent First Name', 'Age', 'Date of Birth', 'Secondary Phone', 'Location', 'Password', 'Class Code'];
+        example = ['John', 'Smith', 'john.smith@example.com', '+383441234567', 'active', 'Computer Science', '', '', '2010-05-14', '', '', '', ''];
       } else if (role === 'teacher') {
         headers = ['First Name', 'Last Name', 'Email', 'Role', 'Password', 'Phone', 'Specialization'];
         example = ['Sarah', 'Johnson', 'sarah.j@example.com', 'teacher', 'FMA#2026', '+383441234568', 'Mathematics'];

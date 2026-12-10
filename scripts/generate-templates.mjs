@@ -260,10 +260,10 @@ function writeDefaults(dir) {
 
 // ── test sample: 4 users (3 complete + active, 1 not-active with random data) ──
 const SAMPLE_USERS = [
-  { firstName: 'Arben',   lastName: 'Krasniqi', email: 'arben.krasniqi@example.com',   phone: '+38344111111', status: 'active',     program: 'Web Development', parent: 'Driton',  location: 'FMA (Rruga Qarkore)', classCode: 'WEBA1B2' },
-  { firstName: 'Besarta', lastName: 'Gashi',    email: 'besarta.gashi@example.com',    phone: '+38344222222', status: 'active',     program: 'Web Development', parent: 'Fatmir',  location: 'FMA (Rruga Qarkore)', classCode: 'WEBA1B2' },
-  { firstName: 'Drilon',  lastName: 'Berisha',  email: 'drilon.berisha@example.com',   phone: '+38344333333', status: 'active',     program: 'Web Development', parent: 'Lulzim',  location: 'FMA Kids (Dardani)',  classCode: 'WEBA1B2' },
-  { firstName: 'Zana',    lastName: 'Hoxha',    email: 'zana.hoxha@example.com',       phone: '+38344999999', status: 'Not Active', program: 'qwerty',          parent: '',        location: '',                    classCode: 'ZZZ0000' },
+  { firstName: 'Arben',   lastName: 'Krasniqi', email: 'arben.krasniqi@example.com',   phone: '+38344111111', status: 'active',     program: 'Web Development', parent: 'Driton',  age: '', dob: '2012-03-08', location: 'FMA (Rruga Qarkore)', classCode: 'WEBA1B2' },
+  { firstName: 'Besarta', lastName: 'Gashi',    email: 'besarta.gashi@example.com',    phone: '+38344222222', status: 'active',     program: 'Web Development', parent: 'Fatmir',  age: '16', dob: '',         location: 'FMA (Rruga Qarkore)', classCode: 'WEBA1B2' },
+  { firstName: 'Drilon',  lastName: 'Berisha',  email: 'drilon.berisha@example.com',   phone: '+38344333333', status: 'active',     program: 'Web Development', parent: 'Lulzim',  age: '', dob: '2009-11-21', location: 'FMA Kids (Dardani)',  classCode: 'WEBA1B2' },
+  { firstName: 'Zana',    lastName: 'Hoxha',    email: 'zana.hoxha@example.com',       phone: '+38344999999', status: 'Not Active', program: 'qwerty',          parent: '',        age: '', dob: '',         location: '',                    classCode: 'ZZZ0000' },
 ];
 
 const csvField = (v) => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
@@ -273,8 +273,8 @@ function writeSamples(dir) {
   mkdirSync(sdir, { recursive: true });
 
   // 1) Student CSV (matches the downloadable template's columns/order).
-  const headers = ['Name *', 'Surname *', 'Email *', 'Phone Number', 'Status', 'Program', 'Parent First Name', 'Secondary Phone', 'Location', 'Password', 'Class Code'];
-  const csvRows = SAMPLE_USERS.map(u => [u.firstName, u.lastName, u.email, u.phone, u.status, u.program, u.parent, '', u.location, '', u.classCode]);
+  const headers = ['Name *', 'Surname *', 'Email *', 'Phone Number', 'Status', 'Program', 'Parent First Name', 'Age', 'Date of Birth', 'Secondary Phone', 'Location', 'Password', 'Class Code'];
+  const csvRows = SAMPLE_USERS.map(u => [u.firstName, u.lastName, u.email, u.phone, u.status, u.program, u.parent, u.age, u.dob, '', u.location, '', u.classCode]);
   const csv = '﻿' + 'sep=,\r\n' + [headers, ...csvRows].map(r => r.map(csvField).join(',')).join('\r\n') + '\r\n';
   writeFileSync(join(sdir, 'students_sample.csv'), csv, 'utf8');
 

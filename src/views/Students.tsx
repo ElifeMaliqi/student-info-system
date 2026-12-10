@@ -34,7 +34,7 @@ type AdminStudent = {
   dateOfBirth: string | null;
   enrollmentDate: string | null; // set by an admin; null = the day they enrolled
   avatar: string;
-  classes: { classId: string; className: string; programId: string; programName: string; enrolledAt: string }[];
+  classes: { classId: string; className: string; classCode: string; programId: string; programName: string; enrolledAt: string }[];
   programs: { programId: string; programName: string }[];
   attStats: { total: number; present: number; late: number; absent: number } | null;
 };
@@ -62,12 +62,32 @@ type CsvStudentRow = {
   email: string;
   phone?: string;
   parentFirstName?: string;
+  age?: string;
+  dateOfBirth?: string; // YYYY-MM-DD; '' when missing or not a real date
   secondaryPhone?: string;
   location?: string;
   program?: string;
   classCode?: string;
   status?: string;
 };
+
+// CSV dates as YYYY-MM-DD. Accepts YYYY-MM-DD and DD/MM/YYYY or DD.MM.YYYY (what
+// Excel saves); MM/DD/YYYY only when the day can't be the first part. '' = not a date.
+function csvDate(value: string): string {
+  const s = value.trim();
+  let y: number, m: number, d: number;
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const dmy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (iso) { y = +iso[1]; m = +iso[2]; d = +iso[3]; }
+  else if (dmy) {
+    const a = +dmy[1], b = +dmy[2];
+    y = +dmy[3];
+    [d, m] = a <= 12 && b > 12 ? [b, a] : [a, b];
+  } else return '';
+  const date = new Date(y, m - 1, d);
+  if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return '';
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
 
 interface EnrollForm {
   firstName: string;
@@ -343,16 +363,19 @@ export default function Students() {
     if (dataToExport.length === 0) return;
     exportCsv({
       filename: 'students',
-      headers: ['first_name', 'last_name', 'parent_first_name', 'email', 'phone', 'secondary_phone', 'location', 'degree'],
+      headers: ['first_name', 'last_name', 'parent_first_name', 'age', 'date_of_birth', 'email', 'phone', 'secondary_phone', 'location', 'degree', 'class_code'],
       rows: dataToExport.map(s => [
         s.firstName,
         s.lastName,
         s.parentFirstName || '',
+        effectiveAge(s.age, s.dateOfBirth) ?? '',
+        s.dateOfBirth?.slice(0, 10) || '',
         s.email,
         s.phone || '',
         s.secondaryPhone || '',
         s.location || '',
         s.programs.map(p => p.programName).join('; '),
+        s.classes.map(c => c.classCode).filter(Boolean).join('; '),
       ]),
     });
   };
@@ -433,6 +456,8 @@ export default function Students() {
         const email = getHeaderValue(row, ['email']);
         const phone = getHeaderValue(row, ['phone', 'phone_number', 'phone number']);
         const parentFirstName = getHeaderValue(row, ['parent_first_name', 'parentFirstName', 'parent first name', 'parent name', 'parent_name']);
+        const age = getHeaderValue(row, ['age']);
+        const dateOfBirth = csvDate(getHeaderValue(row, ['date_of_birth', 'dateOfBirth', 'date of birth', 'dob', 'birth date', 'birthdate']));
         const secondaryPhone = getHeaderValue(row, ['secondary_phone', 'secondaryPhone', 'secondary phone', 'secondary_phone_number']);
         const location = getHeaderValue(row, ['location']);
         const program = getHeaderValue(row, ['degree', 'program']);
@@ -440,7 +465,7 @@ export default function Students() {
         const status = getHeaderValue(row, ['status']);
 
         if (!firstName && !lastName && !email) continue;
-        parsedRows.push({ firstName, lastName, email, phone: phone || undefined, parentFirstName: parentFirstName || undefined, secondaryPhone: secondaryPhone || undefined, location: location || undefined, program: program || undefined, classCode: classCode || undefined, status: status || undefined });
+        parsedRows.push({ firstName, lastName, email, phone: phone || undefined, parentFirstName: parentFirstName || undefined, age: age || undefined, dateOfBirth: dateOfBirth || undefined, secondaryPhone: secondaryPhone || undefined, location: location || undefined, program: program || undefined, classCode: classCode || undefined, status: status || undefined });
       }
 
       if (parsedRows.length === 0) throw new Error('No valid student rows found in the CSV file.');
@@ -479,6 +504,10 @@ export default function Students() {
   // archived). The ID document is not required.
   const createStudentFromRow = async (row: CsvStudentRow): Promise<string> => {
     const email = row.email.trim().toLowerCase();
+    // Age and date of birth are optional; an invalid one is left out (the date wins when both are given).
+    const dob = row.dateOfBirth && !validateAgeInput('', row.dateOfBirth) ? row.dateOfBirth : '';
+    const ageText = row.age?.trim() && !validateAgeInput(row.age.trim(), '') ? row.age.trim() : '';
+    const ageInfo = dob || ageText ? ageFields(ageText, dob) : null;
     const result = await api.users.create(email, row.firstName.trim(), row.lastName.trim(), 'student', 'FMA#2026');
     if (!result?.id) throw new Error('Account not created');
 
@@ -491,6 +520,7 @@ export default function Students() {
         phone: row.phone?.trim() || undefined,
         secondaryPhone: row.secondaryPhone?.trim() || undefined,
         location: row.location?.trim() || undefined,
+        ...(ageInfo ? { age: ageInfo.age, dateOfBirth: ageInfo.date_of_birth } : {}),
       });
     } catch { /* non-critical */ }
 
@@ -503,11 +533,12 @@ export default function Students() {
       try { await api.finance.archiveStudent(result.id, false); } catch { /* non-critical */ }
     }
 
-    if (row.classCode?.trim()) {
+    // One or more class codes (an export lists them as "CODE1; CODE2").
+    for (const code of (row.classCode || '').split(/[\s,;]+/).filter(Boolean)) {
       try {
-        const classId = await api.classes.getIdByCode(row.classCode.trim());
+        const classId = await api.classes.getIdByCode(code);
         if (classId) await api.classes.enrollStudent(classId, result.id);
-      } catch { /* invalid code or already enrolled — proceed without a class */ }
+      } catch { /* invalid code or already enrolled — proceed without that class */ }
     }
 
     try {
@@ -517,6 +548,7 @@ export default function Students() {
         phone: row.phone,
         secondaryPhone: row.secondaryPhone,
         parentFirstName: row.parentFirstName,
+        ...(ageInfo ? { age: ageInfo.age, dateOfBirth: ageInfo.date_of_birth } : {}),
         isArchived: isInactive,
       });
     } catch { /* non-critical */ }
