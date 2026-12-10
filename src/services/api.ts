@@ -2351,7 +2351,7 @@ export const api = {
     // and mirrors the archived state for students imported as inactive.
     applyImportedInfo: async (
       email: string,
-      info: { program?: string; location?: string; phone?: string; secondaryPhone?: string; parentFirstName?: string; isArchived?: boolean },
+      info: { program?: string; location?: string; phone?: string; secondaryPhone?: string; parentFirstName?: string; age?: number | null; dateOfBirth?: string | null; isArchived?: boolean },
     ): Promise<void> => {
       const payload: Record<string, unknown> = { is_archived: info.isArchived ?? false };
       if (info.program?.trim()) payload.program = info.program.trim();
@@ -2359,6 +2359,8 @@ export const api = {
       if (info.phone?.trim()) payload.phone = info.phone.trim();
       if (info.secondaryPhone?.trim()) payload.secondary_phone = info.secondaryPhone.trim();
       if (info.parentFirstName?.trim()) payload.parent_first_name = info.parentFirstName.trim();
+      if (info.age != null) payload.age = info.age;
+      if (info.dateOfBirth) payload.date_of_birth = info.dateOfBirth;
       const { error } = await supabase
         .from('registration_applications')
         .update(payload)
