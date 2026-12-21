@@ -252,6 +252,18 @@ export function useUser() {
   return useContext(UserContext);
 }
 
+/**
+ * Whether the signed-in person may use a superadmin feature: superadmins always,
+ * admins when their custom role (Settings > Roles) switches the extra on.
+ * Keys match ROLE_EXTRAS in src/server/module-permissions.ts.
+ */
+export function useRoleExtra(extra: string): boolean {
+  const { user } = useContext(UserContext);
+  if (user?.role === 'superadmin') return true;
+  if (user?.role !== 'admin') return false;
+  return !!user.systemRole?.permissions?.find(p => p.module === 'extras')?.actions.includes(extra);
+}
+
 export function useModulePermissions(module: string) {
   const { user } = useContext(UserContext);
   const perm = user?.systemRole?.permissions?.find(p => p.module === module);

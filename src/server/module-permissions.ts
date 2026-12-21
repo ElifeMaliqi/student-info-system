@@ -17,6 +17,75 @@ import { embeddedTablesOf } from './query-executor';
 export type ModuleAction = 'create' | 'update' | 'delete';
 type Need = readonly (readonly [module: string, action: ModuleAction])[];
 
+// ── Extras: superadmin-only features a role can switch on for admin accounts ──
+// Stored as role_permissions module 'extras' with the switched-on keys as actions.
+// They only count for admins; teachers keep their narrow access.
+export const ROLE_EXTRAS = [
+  'finance_totals',     // Finance: totals cards
+  'invoice_settings',   // Finance: Invoice Settings (per-student overrides)
+  'student_prices',     // Students: change a student's monthly price
+  'manage_teachers',    // Teachers: edit, assign classes, delete
+  'manage_classes',     // Degrees and Classes: add, edit, delete
+  'users_page',         // Users page (registrations, staff accounts)
+  'settings_platform',
+  'settings_messages',
+  'settings_emails',
+  'settings_invoices',
+  'settings_locations',
+  'settings_data',
+  'settings_logs',
+] as const;
+export type RoleExtra = typeof ROLE_EXTRAS[number];
+
+export function hasExtra(user: Pick<AuthUser, 'role' | 'permissions'>, extra: RoleExtra): boolean {
+  return user.role === 'admin' && !!user.permissions?.extras?.includes(extra);
+}
+
+// Superadmin-only tables an admin may change when their role has one of these extras.
+const EXTRA_WRITE_TABLES: Record<string, readonly RoleExtra[]> = {
+  classes: ['manage_classes'],
+  class_sessions: ['manage_classes'],
+  programs: ['manage_classes'],
+  student_invoice_overrides: ['invoice_settings', 'student_prices'],
+  invoice_settings: ['settings_invoices'],
+  locations: ['settings_locations'],
+  message_templates: ['settings_messages'],
+  email_templates: ['settings_emails'],
+  app_settings: ['settings_platform', 'settings_emails'],
+};
+
+export function extraAllowsWrite(user: Pick<AuthUser, 'role' | 'permissions'>, table: string): boolean {
+  return (EXTRA_WRITE_TABLES[table] || []).some((extra) => hasExtra(user, extra));
+}
+
+// The Users page approves, rejects and deletes registrations and their accounts. An
+// admin with that extra may make exactly these changes even when their role limits
+// Students or Teachers.
+const USERS_PAGE_CALLS = new Set([
+  'approve_registration_application',
+  'admin_delete_student_account',
+  'admin_delete_teacher_account',
+  'registrations.syncLoginPassword',
+  'registrations.deleteApplication',
+]);
+// Approving a returning student reactivates their profile and carries their age over.
+const USERS_PAGE_PROFILE_COLUMNS = ['is_archived', 'archived_at', 'age', 'date_of_birth'];
+
+function usersPageAllowsCall(user: AuthUser, name: string): boolean {
+  return hasExtra(user, 'users_page') && USERS_PAGE_CALLS.has(name);
+}
+
+function usersPageAllowsWrite(user: AuthUser, req: DbQueryRequest): boolean {
+  if (!hasExtra(user, 'users_page')) return false;
+  if (req.table === 'registration_applications') return req.action === 'update';
+  if (req.table === 'class_enrollments') return req.action === 'insert';
+  if (req.table === 'profiles' && req.action === 'update') {
+    const rows = !req.body ? [] : Array.isArray(req.body) ? req.body : [req.body];
+    return rows.every((r) => Object.keys(r).every((k) => USERS_PAGE_PROFILE_COLUMNS.includes(k)));
+  }
+  return false;
+}
+
 export function moduleIsOff(user: Pick<AuthUser, 'permissions'>, module: string): boolean {
   return !!user.permissions?.[module]?.includes('deactivate');
 }
@@ -63,7 +132,8 @@ const TABLE_WRITES: Record<string, Partial<Record<DbAction, Need>>> = {
     update: [USERS_CREATE, USERS_UPDATE],
   },
   // The Users, Classes and Degrees screens that also make these changes are
-  // superadmin-only, so for everyone with a role only the Students screens count.
+  // superadmin-only, so for everyone with a role only the Students screens count
+  // (plus the Users page for admins who have it: usersPageAllowsWrite).
   registration_applications: {
     insert: [USERS_CREATE],
     delete: [USERS_CREATE],
@@ -156,6 +226,7 @@ export function checkDbRequest(user: AuthUser, req: DbQueryRequest): string | nu
 
   let need = TABLE_WRITES[table]?.[action];
   if (!need) return null;
+  if (usersPageAllowsWrite(user, req)) return null;
   // Removing an invoice marks it deleted (Finance > Remove).
   if (table === 'invoices' && action === 'update' && bodyHas(req, 'deleted_at')) need = [['finance', 'delete']];
   return anyAllowed(user, need) ? null : DENIED(need[0][0]);
@@ -185,14 +256,14 @@ const NAMED_WRITES: Record<string, (params: unknown[]) => Need> = {
 export function checkNamedQuery(user: AuthUser, name: string, params: unknown[]): string | null {
   if (!user.permissions) return null;
   const need = NAMED_WRITES[name]?.(params);
-  if (!need) return null;
+  if (!need || usersPageAllowsCall(user, name)) return null;
   return anyAllowed(user, need) ? null : DENIED(need[0][0]);
 }
 
 // ── Database functions called through /api/rpc ──
 const RPC_NEEDS: Record<string, Need> = {
   admin_delete_student_account: [['users', 'delete']],
-  admin_delete_teacher_account: [['users', 'delete']],
+  admin_delete_teacher_account: [['teachers', 'delete']],
   // Students > Add approves the application it creates.
   approve_registration_application: [USERS_CREATE],
 };
@@ -200,7 +271,7 @@ const RPC_NEEDS: Record<string, Need> = {
 export function checkRpc(user: AuthUser, fn: string): string | null {
   if (!user.permissions) return null;
   const need = RPC_NEEDS[fn];
-  if (!need) return null;
+  if (!need || usersPageAllowsCall(user, fn)) return null;
   return anyAllowed(user, need) ? null : DENIED(need[0][0]);
 }
 
