@@ -11,11 +11,12 @@ import {
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useLanguage } from '../context/LanguageContext';
 import { useDebounce } from '../hooks/useDebounce';
+import { useScrollLock } from '../hooks/useScrollLock';
 import { SlideOver } from '../components/SlideOver';
 import { playPopSound } from '../utils/sound';
 import { exportCsv } from '../utils/csv';
 import { api } from '../services/api';
-import { useModulePermissions, useUser } from '../context/UserContext';
+import { useModulePermissions, useRoleExtra, useUser } from '../context/UserContext';
 import { AgeInput } from '../components/AgeInput';
 import { ageFields, effectiveAge, priceForAge, studentMonthlyPrice, validateAgeInput, type Pricing } from '../utils/age';
 import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
@@ -134,8 +135,8 @@ export default function Students() {
   const isPrivileged = user?.role === 'admin' || user?.role === 'superadmin';
   const notesFor = useRecordNotes(['student'], isPrivileged);
   const { canCreate: canCreateInvoices } = useModulePermissions('finance');
-  // Only superadmins may change a student's monthly price; admins see it disabled.
-  const isSuperadmin = user?.role === 'superadmin';
+  // Only superadmins (or admins whose role allows it) may change a student's monthly price; others see it disabled.
+  const canSetPrice = useRoleExtra('student_prices');
   const [view, setView] = useState<'list' | 'add' | 'success'>('list');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -162,6 +163,7 @@ export default function Students() {
   const [degreeClasses, setDegreeClasses] = useState<{ id: string; title: string }[]>([]);
   const [loadingClasses, setLoadingClasses] = useState(false);
   const [editingStudent, setEditingStudent] = useState<AdminStudent | null>(null);
+  useScrollLock(!!editingStudent);
   const [editForm, setEditForm] = useState<EditStudentForm>({
     firstName: '',
     lastName: '',
@@ -363,20 +365,29 @@ export default function Students() {
     if (dataToExport.length === 0) return;
     exportCsv({
       filename: 'students',
-      headers: ['first_name', 'last_name', 'parent_first_name', 'age', 'date_of_birth', 'email', 'phone', 'secondary_phone', 'location', 'degree', 'class_code'],
-      rows: dataToExport.map(s => [
-        s.firstName,
-        s.lastName,
-        s.parentFirstName || '',
-        effectiveAge(s.age, s.dateOfBirth) ?? '',
-        s.dateOfBirth?.slice(0, 10) || '',
-        s.email,
-        s.phone || '',
-        s.secondaryPhone || '',
-        s.location || '',
-        s.programs.map(p => p.programName).join('; '),
-        s.classes.map(c => c.classCode).filter(Boolean).join('; '),
-      ]),
+      headers: ['first_name', 'last_name', 'parent_first_name', 'age', 'date_of_birth', 'email', 'phone', 'secondary_phone', 'location', 'degree', 'class_code', 'enrollment_date'],
+      rows: dataToExport.map(s => {
+        // Same date the table shows: the admin-set date, else the day they joined their first class.
+        const enrolledOn = s.enrollmentDate || s.classes[0]?.enrolledAt;
+        const d = enrolledOn ? toDate(enrolledOn) : null;
+        const enrollmentDate = d && !isNaN(d.getTime())
+          ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+          : '';
+        return [
+          s.firstName,
+          s.lastName,
+          s.parentFirstName || '',
+          effectiveAge(s.age, s.dateOfBirth) ?? '',
+          s.dateOfBirth?.slice(0, 10) || '',
+          s.email,
+          s.phone || '',
+          s.secondaryPhone || '',
+          s.location || '',
+          s.programs.map(p => p.programName).join('; '),
+          s.classes.map(c => c.classCode).filter(Boolean).join('; '),
+          enrollmentDate,
+        ];
+      }),
     });
   };
 
@@ -2096,10 +2107,10 @@ export default function Students() {
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-              className="glass-card rounded-2xl p-6 w-full max-w-xl border border-white/10"
+              className="glass-card rounded-2xl w-full max-w-xl border border-white/10 max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between mb-5">
+              <div className="flex items-center justify-between px-6 pt-6 pb-5 shrink-0">
                 <h3 className="font-display text-xl font-medium text-white">Edit Student</h3>
                 <button
                   onClick={closeEdit}
@@ -2109,7 +2120,7 @@ export default function Students() {
                 </button>
               </div>
 
-              <div className="space-y-4">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-6 pb-2 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <input
                     type="text"
@@ -2153,11 +2164,11 @@ export default function Students() {
                     placeholder={pricing
                       ? `${t('price.placeholder')}: ${priceForAge(effectiveAge(editForm.age, editForm.dateOfBirth), pricing.agePrices, pricing.defaultAmount).toFixed(2)}`
                       : t('price.placeholder')}
-                    disabled={!isSuperadmin}
-                    title={isSuperadmin ? undefined : t('price.superadmin_only')}
-                    className={`glass-input w-full px-3 py-2.5 rounded-xl text-sm ${isSuperadmin ? '' : 'opacity-50 cursor-not-allowed'}`}
+                    disabled={!canSetPrice}
+                    title={canSetPrice ? undefined : t('price.superadmin_only')}
+                    className={`glass-input w-full px-3 py-2.5 rounded-xl text-sm ${canSetPrice ? '' : 'opacity-50 cursor-not-allowed'}`}
                   />
-                  <p className="text-[10px] text-white/30 mt-1 ml-1">{isSuperadmin ? t('price.auto_hint') : t('price.superadmin_only')}</p>
+                  <p className="text-[10px] text-white/30 mt-1 ml-1">{canSetPrice ? t('price.auto_hint') : t('price.superadmin_only')}</p>
                 </div>
 
                 {isPrivileged && (
@@ -2293,22 +2304,22 @@ export default function Students() {
                 </div>
 
                 {isPrivileged && <NoteField value={note} onChange={setNote} />}
+              </div>
 
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    onClick={closeEdit}
-                    className="px-4 py-2 rounded-xl border border-white/10 text-sm hover:bg-white/5 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={() => void handleEditSave()}
-                    disabled={savingEdit}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white text-sm font-semibold disabled:opacity-60"
-                  >
-                    {savingEdit ? t('common.saving') : t('common.save_changes')}
-                  </button>
-                </div>
+              <div className="flex justify-end gap-2 px-6 py-4 border-t border-white/5 shrink-0">
+                <button
+                  onClick={closeEdit}
+                  className="px-4 py-2 rounded-xl border border-white/10 text-sm hover:bg-white/5 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => void handleEditSave()}
+                  disabled={savingEdit}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white text-sm font-semibold disabled:opacity-60"
+                >
+                  {savingEdit ? t('common.saving') : t('common.save_changes')}
+                </button>
               </div>
             </motion.div>
           </motion.div>

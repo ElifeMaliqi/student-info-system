@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Edit2, LockKeyhole, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Edit2, Loader2, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { api } from '../services/api';
-import { SystemRole } from '../types';
+import { SystemRole, UserWithRole } from '../types';
 import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 
 interface RoleFormData {
@@ -9,33 +9,95 @@ interface RoleFormData {
   description: string;
 }
 
-const AVAILABLE_MODULES = [
-  'roles',
-  'users',
-  'programs',
-  'classes',
-  'announcements',
-  'settings',
-  'grades',
-  'finance',
-  'attendance',
-  'registrations',
-  'calendar',
-  'invoices',
+/**
+ * Custom roles (Settings > Roles, superadmin only).
+ *
+ * Per page a role picks Off (page hidden), View only (no changes) or Full (the
+ * account's normal access). Full pages can also switch on extras: superadmin-only
+ * features given to admin accounts. Stored in role_permissions as
+ *   page module → ['deactivate'] (Off) or ['read'] (View only); Full = no row,
+ *   module 'extras' → the switched-on extra keys.
+ * Extra keys match ROLE_EXTRAS in src/server/module-permissions.ts, which also
+ * enforces all of this on the server.
+ */
+type Level = 'off' | 'view' | 'full';
+type Extra = { key: string; label: string };
+type PageDef = { module: string; label: string; hint?: string; extras?: Extra[] };
+
+const PAGES: PageDef[] = [
+  { module: 'users', label: 'Students', hint: 'For teachers: My Students', extras: [
+    { key: 'student_prices', label: "Change a student's monthly price" },
+  ] },
+  { module: 'teachers', label: 'Teachers', extras: [
+    { key: 'manage_teachers', label: 'Edit teachers, assign their classes and remove them' },
+  ] },
+  { module: 'programs', label: 'Degrees' },
+  { module: 'classes', label: 'Classes', hint: 'For teachers: My Classes', extras: [
+    { key: 'manage_classes', label: 'Add, edit and delete degrees and classes' },
+  ] },
+  { module: 'calendar', label: 'Calendar' },
+  { module: 'attendance', label: 'Attendance' },
+  { module: 'grades', label: 'Grades', hint: 'For teachers: Grading' },
+  { module: 'finance', label: 'Finance', extras: [
+    { key: 'finance_totals', label: 'Totals cards at the top' },
+    { key: 'invoice_settings', label: 'Invoice Settings (per-student price, discount, due day)' },
+  ] },
+  { module: 'announcements', label: 'Announcements' },
+  { module: 'settings', label: 'Settings', extras: [
+    { key: 'settings_platform', label: 'Platform tab' },
+    { key: 'settings_messages', label: 'Messages tab' },
+    { key: 'settings_emails', label: 'Emails tab' },
+    { key: 'settings_invoices', label: 'Invoices tab' },
+    { key: 'settings_locations', label: 'Locations tab' },
+    { key: 'settings_data', label: 'Data & Privacy tab' },
+    { key: 'settings_logs', label: 'Logs tab' },
+  ] },
 ];
 
-const AVAILABLE_ACTIONS = ['read', 'create', 'update', 'delete'];
+const USERS_PAGE_EXTRA: Extra = { key: 'users_page', label: 'Users page (registrations and staff accounts)' };
+
+const LEVELS: { value: Level; label: string }[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'view', label: 'View only' },
+  { value: 'full', label: 'Full' },
+];
+
+const ALL_EXTRAS: Extra[] = [...PAGES.flatMap(p => p.extras || []), USERS_PAGE_EXTRA];
+
+// Switches that can't work while another page is limited. The form shows the
+// contradiction on both pages and can't be saved until it is resolved.
+const CONFLICTS: { extra: string; module: string; levels: Level[]; why: string; fix: string }[] = [
+  { extra: 'manage_classes', module: 'users', levels: ['off', 'view'], why: 'it also adds and removes students in classes', fix: 'Set Students to Full' },
+  { extra: 'manage_classes', module: 'programs', levels: ['off', 'view'], why: 'it also changes degrees', fix: 'Set Degrees to Full' },
+  { extra: 'student_prices', module: 'finance', levels: ['off'], why: "the student's current price is hidden with Finance", fix: 'Set Finance to View only or Full' },
+  { extra: 'settings_invoices', module: 'finance', levels: ['off'], why: 'the prices and due day in that tab are hidden with Finance', fix: 'Set Finance to View only or Full' },
+];
+
+function levelOf(role: SystemRole, module: string): Level {
+  const actions = role.permissions?.find(p => p.module === module)?.actions || [];
+  if (actions.includes('deactivate')) return 'off';
+  if (actions.length > 0 && !['create', 'update', 'delete'].every(a => actions.includes(a))) return 'view';
+  return 'full';
+}
+
+function extrasOf(role: SystemRole): string[] {
+  return role.permissions?.find(p => p.module === 'extras')?.actions || [];
+}
+
+const fullName = (u: UserWithRole) => `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() || u.email;
 
 export const SuperAdminRoles: React.FC = () => {
   const notesFor = useRecordNotes(['role']);
   const [roles, setRoles] = useState<SystemRole[]>([]);
+  const [staff, setStaff] = useState<UserWithRole[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingRole, setEditingRole] = useState<SystemRole | null>(null);
   const [formData, setFormData] = useState<RoleFormData>({ name: '', description: '' });
-  const [selectedPermissions, setSelectedPermissions] = useState<Record<string, string[]>>({});
-  const [disabledModules, setDisabledModules] = useState<Set<string>>(new Set());
+  const [levels, setLevels] = useState<Record<string, Level>>({});
+  const [extras, setExtras] = useState<Set<string>>(new Set());
+  const [assigningFor, setAssigningFor] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   // Optional admin note for the role form; fresh each time it opens.
@@ -44,14 +106,20 @@ export const SuperAdminRoles: React.FC = () => {
   useEffect(() => { setNote(EMPTY_NOTE); }, [showModal]);
 
   useEffect(() => {
-    loadRoles();
+    loadAll();
   }, []);
 
-  const loadRoles = async () => {
+  const loadAll = async () => {
     try {
       setLoading(true);
-      const data = await api.roles.getAll();
-      setRoles(data);
+      const [allRoles, admins, teachers] = await Promise.all([
+        api.roles.getAll(),
+        api.users.getAll({ role: 'admin', isArchived: false }),
+        api.users.getAll({ role: 'teacher', isArchived: false }),
+      ]);
+      // The old built-in roles aren't used by any account; only custom roles are shown.
+      setRoles(allRoles.filter((r: SystemRole) => !r.isSystemRole));
+      setStaff([...admins, ...teachers].sort((a, b) => fullName(a).localeCompare(fullName(b))));
     } catch (err: any) {
       setError(err.message || 'Failed to load roles');
     } finally {
@@ -59,26 +127,21 @@ export const SuperAdminRoles: React.FC = () => {
     }
   };
 
+  const notifyPermissionChange = () => {
+    try { const bc = new BroadcastChannel('sis_permissions_update'); bc.postMessage({ type: 'role_updated' }); bc.close(); } catch {}
+  };
+
   const handleOpenModal = (role?: SystemRole) => {
     if (role) {
       setEditingRole(role);
       setFormData({ name: role.name, description: role.description || '' });
-      const permissions: Record<string, string[]> = {};
-      const disabled = new Set<string>();
-      (role.permissions || []).forEach((permission: any) => {
-        if ((permission.actions || []).includes('deactivate')) {
-          disabled.add(permission.module);
-        } else {
-          permissions[permission.module] = permission.actions || [];
-        }
-      });
-      setSelectedPermissions(permissions);
-      setDisabledModules(disabled);
+      setLevels(Object.fromEntries(PAGES.map(p => [p.module, levelOf(role, p.module)])));
+      setExtras(new Set(extrasOf(role)));
     } else {
       setEditingRole(null);
       setFormData({ name: '', description: '' });
-      setSelectedPermissions({});
-      setDisabledModules(new Set());
+      setLevels(Object.fromEntries(PAGES.map(p => [p.module, 'full' as Level])));
+      setExtras(new Set());
     }
     setShowModal(true);
   };
@@ -87,9 +150,33 @@ export const SuperAdminRoles: React.FC = () => {
     setShowModal(false);
     setEditingRole(null);
     setFormData({ name: '', description: '' });
-    setSelectedPermissions({});
-    setDisabledModules(new Set());
+    setLevels({});
+    setExtras(new Set());
   };
+
+  // An extra only counts while its page is on Full.
+  const setLevel = (page: PageDef, level: Level) => {
+    setLevels(prev => ({ ...prev, [page.module]: level }));
+    if (level !== 'full' && page.extras) {
+      setExtras(prev => {
+        const next = new Set(prev);
+        page.extras!.forEach(e => next.delete(e.key));
+        return next;
+      });
+    }
+  };
+
+  const toggleExtra = (key: string) => {
+    setExtras(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+
+  const conflicts = CONFLICTS.filter(c => extras.has(c.extra) && c.levels.includes(levels[c.module]));
+  const conflictText = (c: typeof CONFLICTS[number]) =>
+    `"${ALL_EXTRAS.find(e => e.key === c.extra)?.label}" can't work while ${PAGES.find(p => p.module === c.module)?.label} is ${LEVELS.find(l => l.value === levels[c.module])?.label}: ${c.why}. ${c.fix}, or turn the switch off.`;
 
   const handleSaveRole = async () => {
     try {
@@ -107,20 +194,25 @@ export const SuperAdminRoles: React.FC = () => {
       const roleId = editingRole?.id || savedRole?.id;
       if (!roleId) throw new Error('Role could not be saved');
 
-      await api.roles.updatePermissions(
-        roleId,
-        AVAILABLE_MODULES.map(module => ({
-          module,
-          actions: disabledModules.has(module) ? ['deactivate'] : (selectedPermissions[module] || []),
-        })),
-      );
+      const keptExtras = ALL_EXTRAS
+        .filter(e => extras.has(e.key))
+        .filter(e => e.key === USERS_PAGE_EXTRA.key || PAGES.some(p => levels[p.module] === 'full' && p.extras?.some(x => x.key === e.key)))
+        .map(e => e.key);
 
-      try { const bc = new BroadcastChannel('sis_permissions_update'); bc.postMessage({ type: 'role_updated' }); bc.close(); } catch {}
+      await api.roles.updatePermissions(roleId, [
+        ...PAGES.map(p => ({
+          module: p.module,
+          actions: levels[p.module] === 'off' ? ['deactivate'] : levels[p.module] === 'view' ? ['read'] : [],
+        })),
+        { module: 'extras', actions: keptExtras },
+      ]);
+
+      notifyPermissionChange();
 
       await saveNote('system', `Role ${editingRole ? 'updated' : 'created'} – ${formData.name.trim()}`, note, { type: 'role', id: roleId });
       setSuccess(`Role ${editingRole ? 'updated' : 'created'} successfully`);
       handleCloseModal();
-      await loadRoles();
+      await loadAll();
     } catch (err: any) {
       setError(err.message || 'Failed to save role');
     } finally {
@@ -130,30 +222,43 @@ export const SuperAdminRoles: React.FC = () => {
 
   const handleDeleteRole = async (roleId: string) => {
     const roleName = roles.find(r => r.id === roleId)?.name || '';
-    const deleteNote = await ask({ title: 'Delete role?', message: 'Are you sure you want to delete this role?', confirmLabel: 'Delete' });
+    const holders = staff.filter(u => u.roleId === roleId).length;
+    const deleteNote = await ask({
+      title: 'Delete role?',
+      message: holders > 0
+        ? `Are you sure you want to delete this role? ${holders} account${holders !== 1 ? 's' : ''} will go back to their normal access.`
+        : 'Are you sure you want to delete this role?',
+      confirmLabel: 'Delete',
+    });
     if (!deleteNote) return;
 
     try {
       setError('');
       await api.roles.delete(roleId);
       await saveNote('system', `Role deleted – ${roleName}`, deleteNote);
+      notifyPermissionChange();
       setSuccess('Role deleted successfully');
-      await loadRoles();
+      await loadAll();
     } catch (err: any) {
       setError(err.message || 'Failed to delete role');
     }
   };
 
-  const toggleAction = (module: string, action: string) => {
-    setSelectedPermissions(prev => {
-      const current = new Set(prev[module] || []);
-      if (current.has(action)) {
-        current.delete(action);
-      } else {
-        current.add(action);
-      }
-      return { ...prev, [module]: Array.from(current) };
-    });
+  // Give an account this role (or, with null, take it away: normal access again).
+  const setAccountRole = async (account: UserWithRole, roleId: string | null) => {
+    setAssigningFor(account.id);
+    try {
+      setError('');
+      await api.users.setSystemRole(account.id, roleId);
+      const roleName = roleId ? roles.find(r => r.id === roleId)?.name || '' : 'Default access';
+      await saveNote('people', `Role set – ${fullName(account)}: ${roleName}`, null);
+      setStaff(prev => prev.map(u => (u.id === account.id ? { ...u, roleId: roleId || undefined } : u)));
+      notifyPermissionChange();
+    } catch (err: any) {
+      setError(err.message || 'Failed to change the role');
+    } finally {
+      setAssigningFor(null);
+    }
   };
 
   if (loading) {
@@ -167,17 +272,25 @@ export const SuperAdminRoles: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div>
-          <h1 className="font-display text-3xl font-medium tracking-tight mb-1">Roles</h1>
-          <p className="text-white/40 text-sm">Manage platform roles and module permissions.</p>
+      <div className="glass-card rounded-3xl p-6 lg:p-8">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+          <div>
+            <h2 className="font-display text-xl font-medium mb-2">
+              <ShieldCheck className="w-5 h-5 inline-block mr-2 text-[#fc0ce4]" />
+              Roles
+            </h2>
+            <p className="text-white/40 text-sm">
+              A role changes what an admin or teacher can do: turn pages off or make them view only, and give admins
+              extra superadmin features. Accounts without a role keep their normal access.
+            </p>
+          </div>
+          <button
+            onClick={() => handleOpenModal()}
+            className="bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 hover:opacity-90 transition-all shadow-[0_0_20px_rgba(252,12,228,0.2)] self-start shrink-0"
+          >
+            <Plus size={18} /> Create Role
+          </button>
         </div>
-        <button
-          onClick={() => handleOpenModal()}
-          className="bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 hover:opacity-90 transition-all shadow-[0_0_20px_rgba(252,12,228,0.2)] self-start sm:self-auto"
-        >
-          <Plus size={18} /> Create Role
-        </button>
       </div>
 
       {error && (
@@ -200,10 +313,18 @@ export const SuperAdminRoles: React.FC = () => {
         </div>
       )}
 
+      {roles.length === 0 && (
+        <div className="glass-card rounded-2xl p-8 text-center text-sm text-white/40">
+          No roles yet. Create one, then add the accounts that should have it.
+        </div>
+      )}
+
       <div className="grid gap-4">
         {roles.map(role => {
-          // Modules no longer in the app (e.g. the removed Analytics page) aren't shown.
-          const visiblePermissions = (role.permissions || []).filter(permission => permission.actions.length > 0 && AVAILABLE_MODULES.includes(permission.module));
+          const changedPages = PAGES.map(p => ({ page: p, level: levelOf(role, p.module) })).filter(x => x.level !== 'full');
+          const roleExtras = ALL_EXTRAS.filter(e => extrasOf(role).includes(e.key));
+          const holders = staff.filter(u => u.roleId === role.id);
+          const others = staff.filter(u => u.roleId !== role.id);
           return (
             <div key={role.id} className="glass-card rounded-2xl p-5">
               <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
@@ -212,36 +333,76 @@ export const SuperAdminRoles: React.FC = () => {
                     <div className="w-9 h-9 rounded-xl bg-[#fc0ce4]/10 border border-[#fc0ce4]/20 flex items-center justify-center">
                       <ShieldCheck className="w-4 h-4 text-[#fc0ce4]" />
                     </div>
-                    <h3 className="font-display text-lg font-medium capitalize">{role.name}</h3>
-                    {role.isSystemRole && (
-                      <span className="inline-flex items-center gap-1.5 text-xs bg-white/5 text-white/45 border border-white/10 px-2 py-1 rounded-lg">
-                        <LockKeyhole size={12} /> System
-                      </span>
-                    )}
+                    <h3 className="font-display text-lg font-medium">{role.name}</h3>
                   </div>
                   <p className="text-white/45 text-sm mb-4">{role.description || 'No description provided.'}</p>
-                  {visiblePermissions.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      {visiblePermissions.map(permission => (
-                        <div key={permission.module} className="rounded-xl bg-white/[0.03] border border-white/5 px-3 py-2">
-                          <div className="text-xs font-semibold text-white/70 capitalize mb-1">{permission.module}</div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {permission.actions.includes('deactivate') ? (
-                              <span className="text-[11px] px-2 py-0.5 rounded-lg bg-red-500/10 text-red-400 border border-red-500/20">Deactivated</span>
-                            ) : (
-                              permission.actions.map(action => (
-                                <span key={`${permission.module}-${action}`} className="text-[11px] px-2 py-0.5 rounded-lg bg-[#fc0ce4]/10 text-[#fc0ce4] border border-[#fc0ce4]/20 capitalize">
-                                  {action}
-                                </span>
-                              ))
-                            )}
-                          </div>
-                        </div>
+
+                  {changedPages.length === 0 && roleExtras.length === 0 ? (
+                    <div className="text-sm text-white/30 mb-4">Normal access on every page.</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 mb-4">
+                      {changedPages.map(({ page, level }) => (
+                        <span
+                          key={page.module}
+                          className={`text-[11px] px-2 py-0.5 rounded-lg border ${
+                            level === 'off'
+                              ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                              : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                          }`}
+                        >
+                          {page.label}: {level === 'off' ? 'Off' : 'View only'}
+                        </span>
+                      ))}
+                      {roleExtras.map(e => (
+                        <span key={e.key} className="text-[11px] px-2 py-0.5 rounded-lg bg-[#fc0ce4]/10 text-[#fc0ce4] border border-[#fc0ce4]/20">
+                          + {e.label}
+                        </span>
                       ))}
                     </div>
-                  ) : (
-                    <div className="text-sm text-white/30">No permissions assigned.</div>
                   )}
+
+                  {/* Accounts with this role */}
+                  <div className="rounded-xl bg-white/[0.03] border border-white/5 p-3">
+                    <div className="text-xs font-semibold text-white/60 uppercase tracking-widest mb-2">Accounts</div>
+                    {holders.length === 0 ? (
+                      <div className="text-sm text-white/30 mb-2">No accounts have this role yet.</div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2 mb-2">
+                        {holders.map(u => (
+                          <span key={u.id} className="inline-flex items-center gap-1.5 text-xs pl-2.5 pr-1 py-1 rounded-lg bg-white/5 border border-white/10 text-white/80">
+                            {fullName(u)}
+                            <span className="text-white/35 capitalize">· {u.role}</span>
+                            <button
+                              onClick={() => void setAccountRole(u, null)}
+                              disabled={assigningFor === u.id}
+                              className="p-0.5 rounded-md text-white/40 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50"
+                              title="Remove from this role"
+                            >
+                              {assigningFor === u.id ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {others.length > 0 && (
+                      <select
+                        value=""
+                        disabled={!!assigningFor}
+                        onChange={e => {
+                          const account = others.find(u => u.id === e.target.value);
+                          if (account) void setAccountRole(account, role.id);
+                        }}
+                        className="glass-select px-3 py-1.5 rounded-xl text-sm text-white disabled:opacity-50"
+                      >
+                        <option value="">+ Add account</option>
+                        {others.map(u => (
+                          <option key={u.id} value={u.id}>
+                            {fullName(u)} ({u.role}){u.roleId ? ` – now: ${roles.find(r => r.id === u.roleId)?.name || 'other role'}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex gap-2">
@@ -249,24 +410,20 @@ export const SuperAdminRoles: React.FC = () => {
                     notes={notesFor('role', role.id)}
                     className="p-2 rounded-xl border border-[#949ce4]/25 text-[#949ce4] hover:bg-[#949ce4]/10 transition-colors flex items-center gap-1.5 text-xs font-medium"
                   />
-                {!role.isSystemRole && (
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handleOpenModal(role)}
-                      className="p-2 rounded-xl border border-white/10 text-white/45 hover:text-white hover:bg-white/5 transition-colors"
-                      title="Edit role"
-                    >
-                      <Edit2 size={18} />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteRole(role.id)}
-                      className="p-2 rounded-xl border border-red-500/20 text-red-300/70 hover:text-red-200 hover:bg-red-500/10 transition-colors"
-                      title="Delete role"
-                    >
-                      <Trash2 size={18} />
-                    </button>
-                  </div>
-                )}
+                  <button
+                    onClick={() => handleOpenModal(role)}
+                    className="p-2 rounded-xl border border-white/10 text-white/45 hover:text-white hover:bg-white/5 transition-colors"
+                    title="Edit role"
+                  >
+                    <Edit2 size={18} />
+                  </button>
+                  <button
+                    onClick={() => handleDeleteRole(role.id)}
+                    className="p-2 rounded-xl border border-red-500/20 text-red-300/70 hover:text-red-200 hover:bg-red-500/10 transition-colors"
+                    title="Delete role"
+                  >
+                    <Trash2 size={18} />
+                  </button>
                 </div>
               </div>
             </div>
@@ -292,7 +449,7 @@ export const SuperAdminRoles: React.FC = () => {
                   value={formData.name}
                   onChange={e => setFormData({ ...formData, name: e.target.value })}
                   className="glass-input w-full px-4 py-3 rounded-xl text-sm text-white"
-                  placeholder="Content Manager"
+                  placeholder="Finance Admin"
                 />
               </div>
 
@@ -303,70 +460,78 @@ export const SuperAdminRoles: React.FC = () => {
                   onChange={e => setFormData({ ...formData, description: e.target.value })}
                   className="glass-input w-full px-4 py-3 rounded-xl text-sm text-white resize-none"
                   placeholder="Describe this role"
-                  rows={3}
+                  rows={2}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-white/40 uppercase tracking-widest mb-3">Permissions</label>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {AVAILABLE_MODULES.map(module => {
-                    const isDisabled = disabledModules.has(module);
+                <label className="block text-xs font-semibold text-white/40 uppercase tracking-widest mb-1">Pages</label>
+                <p className="text-xs text-white/35 mb-3">
+                  Off hides the page, View only allows looking but no changes, Full keeps the account's normal access.
+                  Switches under a page give admins extra superadmin features (they don't apply to teachers).
+                </p>
+                <div className="space-y-2">
+                  {PAGES.map(page => {
+                    const level = levels[page.module] || 'full';
+                    const pageConflicts = conflicts.filter(c => c.module === page.module || page.extras?.some(e => e.key === c.extra));
                     return (
-                      <div key={module} className={`rounded-2xl border p-4 transition-colors ${isDisabled ? 'bg-red-500/[0.03] border-red-500/15' : 'bg-white/[0.03] border-white/5'}`}>
-                        <div className="flex items-center justify-between mb-3">
-                          <h4 className="font-medium text-sm capitalize">{module}</h4>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDisabledModules(prev => {
-                                const next = new Set(prev);
-                                if (next.has(module)) {
-                                  next.delete(module);
-                                } else {
-                                  next.add(module);
-                                  setSelectedPermissions(p => ({ ...p, [module]: [] }));
-                                }
-                                return next;
-                              });
-                            }}
-                            className={`text-xs px-2 py-1 rounded-lg border font-medium transition-all ${
-                              isDisabled
-                                ? 'bg-red-500/15 border-red-500/35 text-red-400'
-                                : 'bg-white/5 border-white/10 text-white/40 hover:text-white hover:border-white/20'
-                            }`}
-                          >
-                            {isDisabled ? 'Deactivated' : 'Deactivate'}
-                          </button>
-                        </div>
-                        <div className={`flex flex-wrap gap-2 ${isDisabled ? 'opacity-30 pointer-events-none' : ''}`}>
-                          {AVAILABLE_ACTIONS.map(action => {
-                            const checked = (selectedPermissions[module] || []).includes(action);
-                            return (
+                      <div
+                        key={page.module}
+                        className={`rounded-2xl border p-4 transition-colors ${pageConflicts.length > 0 ? 'bg-red-500/[0.03] border-red-500/35' : level === 'off' ? 'bg-red-500/[0.03] border-red-500/15' : 'bg-white/[0.03] border-white/5'}`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <h4 className="font-medium text-sm">{page.label}</h4>
+                            {page.hint && <p className="text-[11px] text-white/35">{page.hint}</p>}
+                          </div>
+                          <div className="flex gap-1">
+                            {LEVELS.map(l => (
                               <button
-                                key={`${module}-${action}`}
+                                key={l.value}
                                 type="button"
-                                onClick={() => toggleAction(module, action)}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-medium border capitalize transition-all ${
-                                  checked
-                                    ? 'bg-[#fc0ce4]/15 border-[#fc0ce4]/35 text-[#fc0ce4]'
+                                onClick={() => setLevel(page, l.value)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                                  level === l.value
+                                    ? l.value === 'off'
+                                      ? 'bg-red-500/15 border-red-500/35 text-red-400'
+                                      : 'bg-[#fc0ce4]/15 border-[#fc0ce4]/35 text-[#fc0ce4]'
                                     : 'bg-white/5 border-white/10 text-white/45 hover:text-white hover:border-white/20'
                                 }`}
                               >
-                                {action}
+                                {l.label}
                               </button>
-                            );
-                          })}
+                            ))}
+                          </div>
                         </div>
+                        {page.extras && level === 'full' && (
+                          <div className="mt-3 pt-3 border-t border-white/5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {page.extras.map(extra => (
+                              <ExtraSwitch key={extra.key} extra={extra} on={extras.has(extra.key)} onToggle={() => toggleExtra(extra.key)} />
+                            ))}
+                          </div>
+                        )}
+                        {pageConflicts.map(c => (
+                          <div key={c.extra + c.module} className="mt-3 flex items-start gap-2 px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-300 text-xs">
+                            <AlertCircle className="w-4 h-4 shrink-0" />
+                            <span><strong>Conflict:</strong> {conflictText(c)}</span>
+                          </div>
+                        ))}
                       </div>
                     );
                   })}
+                  <div className="rounded-2xl border p-4 bg-white/[0.03] border-white/5">
+                    <ExtraSwitch extra={USERS_PAGE_EXTRA} on={extras.has(USERS_PAGE_EXTRA.key)} onToggle={() => toggleExtra(USERS_PAGE_EXTRA.key)} />
+                    <p className="text-[11px] text-white/35 mt-2">Giving roles and impersonating accounts always stay with the superadmin.</p>
+                  </div>
                 </div>
               </div>
               <NoteField value={note} onChange={setNote} />
             </div>
 
-            <div className="p-6 border-t border-white/10 flex gap-3 justify-end">
+            <div className="p-6 border-t border-white/10 flex flex-wrap items-center gap-3 justify-end">
+              {conflicts.length > 0 && (
+                <p className="flex-1 min-w-[12rem] text-xs text-red-300">This role contradicts itself. Fix the conflicts marked in red above to save it.</p>
+              )}
               <button
                 onClick={handleCloseModal}
                 className="px-4 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white hover:bg-white/5 text-sm font-medium transition-colors"
@@ -375,7 +540,7 @@ export const SuperAdminRoles: React.FC = () => {
               </button>
               <button
                 onClick={handleSaveRole}
-                disabled={saving}
+                disabled={saving || conflicts.length > 0}
                 className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white text-sm font-semibold hover:opacity-90 transition-all disabled:opacity-50"
               >
                 {saving ? 'Saving...' : editingRole ? 'Update Role' : 'Create Role'}
@@ -388,5 +553,22 @@ export const SuperAdminRoles: React.FC = () => {
     </div>
   );
 };
+
+function ExtraSwitch({ extra, on, onToggle }: { extra: Extra; on: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={onToggle}
+      className="flex items-center gap-3 text-left text-sm text-white/70 hover:text-white transition-colors"
+    >
+      <span className={`relative w-11 h-6 rounded-full border shrink-0 transition-colors ${on ? 'bg-[#fc0ce4]/30 border-[#fc0ce4]/40' : 'bg-white/5 border-white/10'}`}>
+        <span className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] rounded-full transition-transform ${on ? 'translate-x-5 bg-[#fc0ce4]' : 'bg-white/40'}`} />
+      </span>
+      {extra.label}
+    </button>
+  );
+}
 
 export default SuperAdminRoles;

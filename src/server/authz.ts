@@ -16,10 +16,13 @@
 
 import type { DbQueryRequest } from '../types/db-query';
 import { embeddedTablesOf, SECRET_COLUMNS, type EmbedPolicy } from './query-executor';
+import { extraAllowsWrite } from './module-permissions';
 
 export interface AuthzUser {
   id: string;
   role: string;
+  /** Custom role (Settings > Roles): module → actions, incl. 'extras'. */
+  permissions?: Record<string, string[]>;
 }
 
 export const PRIVILEGED_ROLES = new Set(['admin', 'superadmin']);
@@ -245,7 +248,8 @@ export function authorizeDbRequest(user: AuthzUser, req: DbQueryRequest): AuthzD
   if (table === 'activity_logs') return DENY;
   if (NO_GENERIC_ACCESS_TABLES.has(table)) return DENY;
   if (SUPERADMIN_ONLY_TABLES.has(table) && role !== 'superadmin') return DENY;
-  if (SUPERADMIN_WRITE_TABLES.has(table) && isWrite(action) && role !== 'superadmin') return DENY;
+  // An admin whose role switches on the matching extra may make these changes too.
+  if (SUPERADMIN_WRITE_TABLES.has(table) && isWrite(action) && role !== 'superadmin' && !extraAllowsWrite(user, table)) return DENY;
 
   // Nobody can make an account a superadmin from the app (also enforced by DB
   // triggers), and only superadmins may change roles at all.

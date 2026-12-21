@@ -11,7 +11,7 @@ import {
 import type { DbQueryRequest } from '../../../types/db-query';
 import { NAMED_QUERIES } from '../../../server/named-queries';
 import { logImpersonatedAction, sqlActivity } from '../../../server/impersonation';
-import { checkDbRequest, checkNamedQuery } from '../../../server/module-permissions';
+import { checkDbRequest, checkNamedQuery, hasExtra } from '../../../server/module-permissions';
 
 // Structured actions that change data, for the impersonation activity log.
 function writeActivityOf(action: unknown): 'add' | 'edit' | 'delete' | null {
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
     if (!named) {
       return NextResponse.json({ data: null, error: { message: 'Unknown query' } }, { status: 400 });
     }
-    if (!(named.roles as readonly string[]).includes(user.role)) {
+    if (!(named.roles as readonly string[]).includes(user.role) && !named.extras?.some((extra) => hasExtra(user, extra))) {
       return NextResponse.json({ data: null, error: { message: 'Forbidden' } }, { status: 403 });
     }
     const params = Array.isArray(body.params) ? body.params : [];

@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Loader2, AlertCircle, GraduationCap, Phone, X, Pencil, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLanguage } from '../context/LanguageContext';
-import { useModulePermissions, useUser } from '../context/UserContext';
+import { useModulePermissions, useRoleExtra, useUser } from '../context/UserContext';
 import { api } from '../services/api';
 import { TeacherOverview } from '../types';
 import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
@@ -26,9 +26,9 @@ export default function Teachers() {
   const { t } = useLanguage();
   const router = useRouter();
   const { user } = useUser();
-  const { isOverridden: permOverridden, canUpdate: canEdit, canDelete: canRemove } = useModulePermissions('users');
-  // Only superadmins may edit or remove teachers; admins get a read-only list.
-  const isPrivileged = user?.role === 'superadmin';
+  const { isOverridden: permOverridden, canUpdate: canEdit, canDelete: canRemove } = useModulePermissions('teachers');
+  // Only superadmins (or admins whose role allows it) may edit or remove teachers; admins get a read-only list.
+  const isPrivileged = useRoleExtra('manage_teachers');
   // Admins and superadmins see notes written about a teacher.
   const canSeeNotes = user?.role === 'admin' || user?.role === 'superadmin';
   const notesFor = useRecordNotes(['teacher', 'account'], canSeeNotes);

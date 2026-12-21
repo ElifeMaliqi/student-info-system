@@ -3,6 +3,7 @@ import { getBearerToken, verifyToken } from '../../../server/auth';
 import { query } from '../../../server/db';
 import { PRIVILEGED_ROLES } from '../../../server/authz';
 import { logImpersonatedAction } from '../../../server/impersonation';
+import { hasExtra } from '../../../server/module-permissions';
 
 /**
  * Activity log of admin/superadmin actions (Settings > Logs, superadmin only).
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const { user, error } = await getUser(req);
   if (error) return error;
-  if (user.role !== 'superadmin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (user.role !== 'superadmin' && !hasExtra(user, 'settings_logs')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const sp = req.nextUrl.searchParams;
   const page = Math.max(1, Math.floor(Number(sp.get('page')) || 1));

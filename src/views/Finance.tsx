@@ -9,7 +9,7 @@ import {
   AlertCircle, X, Loader2, Trash2, DollarSign, Settings2, Pencil, Users, RotateCcw, Download, Archive, Upload, FileText,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { useModulePermissions, useUser } from '../context/UserContext';
+import { useModulePermissions, useRoleExtra, useUser } from '../context/UserContext';
 import { api } from '../services/api';
 import { Invoice, InvoiceSettings, SettingsStudent } from '../types';
 import { playPopSound } from '../utils/sound';
@@ -56,8 +56,9 @@ export default function Finance() {
   // Only admins/superadmins may import payment documents.
   const canImportDocs = user?.role === 'admin' || user?.role === 'superadmin';
   const notesFor = useRecordNotes(['invoice', 'student'], user?.role === 'admin' || user?.role === 'superadmin');
-  // Admins don't get Invoice Settings or the totals cards; superadmins do.
-  const isAdmin = user?.role === 'admin';
+  // Admins don't get Invoice Settings or the totals cards unless their role switches them on; superadmins do.
+  const showTotals = useRoleExtra('finance_totals');
+  const showInvoiceSettings = useRoleExtra('invoice_settings');
 
   // Optional admin note for whichever popup/form is open.
   const [note, setNote] = useState<NoteValue>(EMPTY_NOTE);
@@ -774,7 +775,7 @@ export default function Finance() {
               Import Document
             </button>
           )}
-          {!isAdmin && (!permOverridden || canCreate) && (
+          {showInvoiceSettings && (!permOverridden || canCreate) && (
             <button onClick={openSettings} className="px-4 py-2.5 rounded-xl border border-white/10 text-sm font-medium hover:bg-white/5 transition-colors flex items-center gap-2">
               <Settings2 className="w-4 h-4" />
               Invoice Settings
@@ -783,7 +784,7 @@ export default function Finance() {
         </div>
       </div>
 
-      {!isAdmin && <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {showTotals && <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="glass-card p-5 rounded-2xl flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20"><CreditCard className="w-6 h-6 text-emerald-400" /></div>
           <div>

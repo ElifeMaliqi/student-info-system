@@ -9,9 +9,8 @@ export default function TeacherProfilePage() {
   const { user } = useUser();
   const router = useRouter();
 
-  // Admin dashboard only. Governed by the same 'users' permission as Students, so a
-  // system role that switches off Students hides this page too.
-  const perm = user?.systemRole?.permissions?.find(p => p.module === 'users');
+  // Admin dashboard only. A custom role that switches off Teachers hides this page too.
+  const perm = user?.systemRole?.permissions?.find(p => p.module === 'teachers');
   const isDeactivated = perm?.actions?.includes('deactivate') ?? false;
   const canView = !isDeactivated && (user?.role === 'admin' || user?.role === 'superadmin');
 

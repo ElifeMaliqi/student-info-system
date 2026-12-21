@@ -9,11 +9,15 @@
  * to another user's login (password / delete), so an admin can't take one over.
  */
 
+import type { RoleExtra } from './module-permissions';
+
 type Role = 'admin' | 'superadmin';
 
 export interface NamedQuery {
   sql: string;
   roles: readonly Role[];
+  /** Admins whose custom role switches on one of these extras may run it too. */
+  extras?: readonly RoleExtra[];
   /** Returns an error message to reject the params, or null to allow them. */
   validate?: (params: unknown[]) => string | null;
 }
@@ -185,6 +189,7 @@ export const NAMED_QUERIES: Record<string, NamedQuery> = {
   // $1 = role or null (all), $2 = archived flag or null (both).
   'users.getAll': {
     roles: SUPERADMIN,
+    extras: ['users_page'],
     sql: `
       SELECT p.id, p.email, p.first_name, p.last_name, p.role, p.system_role_id, p.is_archived,
              p.must_change_password, p.created_at, p.updated_at, sr.name as role_name
@@ -274,6 +279,7 @@ export const NAMED_QUERIES: Record<string, NamedQuery> = {
   // Only ever touches a teacher account (every part is gated on role = 'teacher').
   'users.updateTeacher': {
     roles: SUPERADMIN,
+    extras: ['manage_teachers'],
     sql: `
       WITH old AS (
         SELECT email FROM profiles WHERE id = $1 AND role = 'teacher'
@@ -291,6 +297,7 @@ export const NAMED_QUERIES: Record<string, NamedQuery> = {
   },
   'users.assignClassesToTeacher': {
     roles: SUPERADMIN,
+    extras: ['manage_teachers'],
     validate: (p) => (isUuid(p[0]) && Array.isArray(p[1]) && p[1].every(isUuid) ? null : 'Invalid ids'),
     sql: `
       UPDATE classes SET teacher_id = $1, updated_at = now()

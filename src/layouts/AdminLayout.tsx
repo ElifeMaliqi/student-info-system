@@ -10,7 +10,7 @@ import {
   ShieldCheck, GraduationCap, ChevronRight, Loader2, AlertCircle, Presentation, StickyNote, VenetianMask
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { useUser, useModulePermissions } from '../context/UserContext';
+import { useUser, useModulePermissions, useRoleExtra } from '../context/UserContext';
 import { CommandPalette } from '../components/CommandPalette';
 import { SlideOver } from '../components/SlideOver';
 import { playPopSound } from '../utils/sound';
@@ -43,6 +43,8 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
   const { user, impersonator } = useUser();
   // New User creates accounts: Students > create in a role (Superadmin > Roles).
   const usersPerm = useModulePermissions('users');
+  // Admins whose role switches on the Users page get it like the superadmin.
+  const hasUsersPage = useRoleExtra('users_page');
   const pathname = usePathname();
   const [stoppingImpersonation, setStoppingImpersonation] = useState(false);
 
@@ -151,8 +153,8 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
     { id: 'teachers', label: t('nav.teachers'), icon: Presentation },
     { id: 'programs', label: t('nav.programs'), icon: BookOpen },
     { id: 'classes', label: t('nav.classes'), icon: GraduationCap },
-    // The Users page (/users, formerly /registrations) is superadmin-only; admins don't get it.
-    ...(role === 'superadmin' ? [{ id: 'users', label: t('nav.users'), icon: UserPlus }] : []),
+    // The Users page (/users, formerly /registrations) is superadmin-only, unless an admin's role switches it on.
+    ...(role === 'superadmin' || hasUsersPage ? [{ id: 'users', label: t('nav.users'), icon: UserPlus }] : []),
     { id: 'calendar', label: t('nav.calendar'), icon: CalendarDays },
     { id: 'attendance', label: t('nav.attendance'), icon: CalendarCheck },
     { id: 'grades', label: t('nav.grades'), icon: ClipboardList },
@@ -179,20 +181,6 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
     { id: 'announcements', label: t('nav.announcements'),  icon: Megaphone       },
   ];
 
-  // Module → nav item (used to add extra nav items granted by system role)
-  const MODULE_NAV: Record<string, { id: string; label: string; icon: any }> = {
-    programs:      { id: 'programs',      label: t('nav.programs'),      icon: BookOpen },
-    classes:       { id: 'classes',       label: t('nav.classes'),       icon: BookOpen },
-    announcements: { id: 'announcements', label: t('nav.announcements'), icon: Megaphone },
-    grades:        { id: 'grades',        label: t('nav.grades'),        icon: ClipboardList },
-    finance:       { id: 'finance',       label: t('nav.finance'),       icon: CreditCard },
-    users:         { id: 'students',      label: t('nav.students'),      icon: Users },
-    attendance:    { id: 'attendance',    label: t('nav.attendance'),    icon: CalendarCheck },
-    registrations: { id: 'users', label: t('nav.registrations'), icon: UserPlus },
-    calendar:      { id: 'calendar',      label: t('nav.calendar'),      icon: CalendarDays },
-    invoices:      { id: 'invoices',      label: t('nav.invoices'),      icon: CreditCard },
-  };
-
   // Nav item id → system-role module name (for restricting base nav by system role)
   const NAV_TO_MODULE: Record<string, string> = {
     programs:      'programs',
@@ -201,13 +189,12 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
     grades:        'grades',
     announcements: 'announcements',
     students:      'users',
-    teachers:      'users',
+    teachers:      'teachers',
     finance:       'finance',
     attendance:    'attendance',
-    users:         'registrations',
     calendar:      'calendar',
     invoices:      'invoices',
-    ...(role === 'admin' ? { settings: 'settings' } : {}),
+    settings:      'settings',
   };
 
   const baseNavItems = (role === 'admin' || role === 'superadmin') ? adminNavItems : role === 'teacher' ? teacherNavItems : studentNavItems;
@@ -239,23 +226,9 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
     ? baseNavItems.filter(item => isNavAllowed(item.id))
     : baseNavItems;
 
-  // Modules already covered by the filtered base nav (e.g. teacher's 'grading' covers the 'grades' module)
-  const coveredModules = new Set(
-    filteredBaseNavItems.map(b => NAV_TO_MODULE[b.id]).filter(Boolean)
-  );
+  // A role only limits pages (off / view only); it never adds pages the account doesn't have.
+  const navItems = filteredBaseNavItems;
 
-  // For non-superadmin: add extra nav items granted by system role that aren't already in base nav
-  const extraNavItems = role !== 'superadmin' && rolePermMap
-    ? (user!.systemRole!.permissions as Array<{ module: string; actions: string[] }>)
-        .filter(p => !p.actions.includes('deactivate') && p.actions.length > 0 && !coveredModules.has(p.module))
-        .filter(p => !(role === 'admin' && p.module === 'registrations'))
-        .map(p => MODULE_NAV[p.module])
-        .filter((item): item is NonNullable<typeof item> =>
-          !!item && !filteredBaseNavItems.some(b => b.id === item.id)
-        )
-    : [];
-
-  const navItems = [...filteredBaseNavItems, ...extraNavItems];
   const adminSystemItems = [
     { id: 'settings', label: t('nav.settings'), icon: Settings, path: '/settings' },
   ];
@@ -319,7 +292,7 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
             })}
           </>
         )}
-        {role !== 'admin' && role !== 'superadmin' && (
+        {role !== 'admin' && role !== 'superadmin' && isNavAllowed('settings') && (
           <button
             onClick={() => router.push('/settings')}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-300 mt-4 ${
@@ -612,6 +585,7 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
         {/* Scrollable Area */}
         <div 
           ref={scrollRef}
+          data-scroll-root
           className="flex-1 overflow-y-auto p-4 lg:p-8 custom-scrollbar"
           onScroll={(e) => setIsScrolled((e.target as HTMLDivElement).scrollTop > 10)}
         >
@@ -630,7 +604,7 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
           ...navItems.map(item => ({ id: item.id, label: item.label, icon: item.icon, path: `/${item.id}` })),
           ...((role === 'admin' || role === 'superadmin')
             ? (role === 'superadmin' ? superadminSystemItems : adminSystemItems.filter(item => isNavAllowed(item.id)))
-            : [{ id: 'settings', label: t('nav.settings'), icon: Settings, path: '/settings' }]),
+            : adminSystemItems.filter(item => isNavAllowed(item.id))),
         ]}
       />
 

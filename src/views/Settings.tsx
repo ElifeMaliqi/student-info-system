@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Save, Database, User, Building, Lock, CheckCircle, AlertCircle, Loader2, Download, Phone, MapPin, Clock, Upload, MessageSquare, Mail, Receipt, Plus, Trash2, History } from 'lucide-react';
+import { Save, Database, User, Building, Lock, CheckCircle, AlertCircle, Loader2, Download, Phone, MapPin, Clock, Upload, MessageSquare, Mail, Receipt, Plus, Trash2, History, ShieldCheck } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useUser } from '../context/UserContext';
 import { supabase } from '../lib/supabase';
@@ -10,6 +10,7 @@ import { api } from '../services/api';
 import { exportCsv } from '../utils/csv';
 import { NoteField, EMPTY_NOTE, saveNote, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 import { ActivityLogTable } from '../components/ActivityLogTable';
+import SuperAdminRoles from './SuperAdminRoles';
 
 interface AppSettings {
   id: string;
@@ -43,7 +44,8 @@ async function shrinkAvatar(file: File): Promise<File> {
 
 export default function Settings({ role }: { role: 'admin' | 'teacher' | 'student' | 'superadmin' }) {
   const isAdminRole = role === 'admin' || role === 'superadmin';
-  // Platform, message/email templates, invoices, locations and data tabs are superadmin-only.
+  // Platform, message/email templates, invoices, locations, data, roles and logs tabs are superadmin-only
+  // (an admin's role can switch single tabs on, except Roles).
   const isSuperadmin = role === 'superadmin';
   const [activeSection, setActiveSection] = useState('profile');
   const { t } = useLanguage();
@@ -118,6 +120,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
     { id: 'invoices', label: t('settings.invoices'), icon: Receipt },
     { id: 'locations', label: t('settings.locations'), icon: MapPin },
     { id: 'data', label: t('settings.data'), icon: Database },
+    { id: 'roles', label: t('settings.roles'), icon: ShieldCheck },
     { id: 'logs', label: t('settings.logs'), icon: History },
   ];
 
@@ -125,11 +128,14 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
     { id: 'profile', label: t('settings.profile'), icon: User },
   ];
 
-  const SUPERADMIN_ONLY_SECTIONS = new Set(['platform', 'messages', 'emails', 'invoices', 'locations', 'data', 'logs']);
+  const SUPERADMIN_ONLY_SECTIONS = new Set(['platform', 'messages', 'emails', 'invoices', 'locations', 'data', 'roles', 'logs']);
+  // An admin's custom role (Settings > Roles) can switch on single superadmin tabs; Roles itself stays superadmin-only.
+  const roleExtras = role === 'admin' ? (user?.systemRole?.permissions?.find(p => p.module === 'extras')?.actions ?? []) : [];
+  const canSeeSection = (id: string) => isSuperadmin || (id !== 'roles' && roleExtras.includes(`settings_${id}`));
   const sections = isSuperadmin
     ? adminSections
     : isAdminRole
-      ? adminSections.filter(s => !SUPERADMIN_ONLY_SECTIONS.has(s.id))
+      ? adminSections.filter(s => !SUPERADMIN_ONLY_SECTIONS.has(s.id) || canSeeSection(s.id))
       : userSections;
 
   // Load data
@@ -607,7 +613,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
           )}
 
           {/* ===== PLATFORM SETTINGS (admin only) ===== */}
-          {activeSection === 'platform' && isSuperadmin && (
+          {activeSection === 'platform' && canSeeSection('platform') && (
             <>
               {/* Contact Info */}
               <div className="glass-card rounded-3xl p-6 lg:p-8 space-y-8">
@@ -698,7 +704,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
           )}
 
           {/* ===== MESSAGE TEMPLATES (admin only) ===== */}
-          {activeSection === 'messages' && isSuperadmin && (
+          {activeSection === 'messages' && canSeeSection('messages') && (
             <div className="space-y-6">
               <div className="glass-card rounded-3xl p-6 lg:p-8">
                 <h2 className="font-display text-xl font-medium mb-1">
@@ -766,7 +772,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
           )}
 
           {/* ===== EMAIL TEMPLATES (admin only) ===== */}
-          {activeSection === 'emails' && isSuperadmin && (
+          {activeSection === 'emails' && canSeeSection('emails') && (
             <div className="space-y-6">
               <div className="glass-card rounded-3xl p-6 lg:p-8">
                 <h2 className="font-display text-xl font-medium mb-1">
@@ -872,7 +878,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
           )}
 
           {/* ===== INVOICE PRICING (admin only) ===== */}
-          {activeSection === 'invoices' && isSuperadmin && (
+          {activeSection === 'invoices' && canSeeSection('invoices') && (
             <div className="space-y-6">
               <div className="glass-card rounded-3xl p-6 lg:p-8">
                 <div className="flex items-start justify-between gap-4 mb-1">
@@ -983,7 +989,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
           )}
 
           {/* ===== LOCATIONS (admin only) ===== */}
-          {activeSection === 'locations' && isSuperadmin && (
+          {activeSection === 'locations' && canSeeSection('locations') && (
             <div className="space-y-6">
               <div className="glass-card rounded-3xl p-6 lg:p-8">
                 <div className="flex items-start justify-between gap-4 mb-1">
@@ -1047,7 +1053,7 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
           )}
 
           {/* ===== DATA EXPORT (admin only) ===== */}
-          {activeSection === 'data' && isSuperadmin && (
+          {activeSection === 'data' && canSeeSection('data') && (
             <div className="glass-card rounded-3xl p-6 lg:p-8 space-y-8">
               <div>
                 <h2 className="font-display text-xl font-medium mb-2">
@@ -1086,7 +1092,10 @@ export default function Settings({ role }: { role: 'admin' | 'teacher' | 'studen
           )}
 
           {/* ===== LOGS (superadmin only) ===== */}
-          {activeSection === 'logs' && isSuperadmin && <ActivityLogTable />}
+          {/* ===== ROLES (superadmin only) ===== */}
+          {activeSection === 'roles' && isSuperadmin && <SuperAdminRoles />}
+
+          {activeSection === 'logs' && canSeeSection('logs') && <ActivityLogTable />}
         </div>
       </div>
     </motion.div>
