@@ -14,8 +14,7 @@ export default function ClassesPage() {
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
   const perm = user?.systemRole?.permissions?.find(p => p.module === 'classes');
   const isDeactivated = perm?.actions?.includes('deactivate') ?? false;
-  const hasGrant = !isDeactivated && (perm?.actions?.some(a => ['read', 'create', 'update', 'delete'].includes(a)) ?? false);
-  const canView = !isDeactivated && (isAdmin || user?.role === 'teacher' || user?.role === 'student' || hasGrant);
+  const canView = !isDeactivated && (isAdmin || user?.role === 'teacher' || user?.role === 'student');
 
   useEffect(() => {
     if (user && !canView) router.replace('/dashboard');

@@ -11,9 +11,8 @@ export default function AnnouncementsPage() {
 
   const perm = user?.systemRole?.permissions?.find(p => p.module === 'announcements');
   const isDeactivated = perm?.actions?.includes('deactivate') ?? false;
-  const hasGrant = !isDeactivated && (perm?.actions?.some(a => ['read','create','update','delete'].includes(a)) ?? false);
   const defaultAccess = user?.role === 'admin' || user?.role === 'superadmin' || user?.role === 'teacher' || user?.role === 'student';
-  const canView = !isDeactivated && (defaultAccess || hasGrant);
+  const canView = !isDeactivated && defaultAccess;
 
   useEffect(() => {
     if (user && !canView) router.replace('/dashboard');
