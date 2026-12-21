@@ -365,20 +365,29 @@ export default function Students() {
     if (dataToExport.length === 0) return;
     exportCsv({
       filename: 'students',
-      headers: ['first_name', 'last_name', 'parent_first_name', 'age', 'date_of_birth', 'email', 'phone', 'secondary_phone', 'location', 'degree', 'class_code'],
-      rows: dataToExport.map(s => [
-        s.firstName,
-        s.lastName,
-        s.parentFirstName || '',
-        effectiveAge(s.age, s.dateOfBirth) ?? '',
-        s.dateOfBirth?.slice(0, 10) || '',
-        s.email,
-        s.phone || '',
-        s.secondaryPhone || '',
-        s.location || '',
-        s.programs.map(p => p.programName).join('; '),
-        s.classes.map(c => c.classCode).filter(Boolean).join('; '),
-      ]),
+      headers: ['first_name', 'last_name', 'parent_first_name', 'age', 'date_of_birth', 'email', 'phone', 'secondary_phone', 'location', 'degree', 'class_code', 'enrollment_date'],
+      rows: dataToExport.map(s => {
+        // Same date the table shows: the admin-set date, else the day they joined their first class.
+        const enrolledOn = s.enrollmentDate || s.classes[0]?.enrolledAt;
+        const d = enrolledOn ? toDate(enrolledOn) : null;
+        const enrollmentDate = d && !isNaN(d.getTime())
+          ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+          : '';
+        return [
+          s.firstName,
+          s.lastName,
+          s.parentFirstName || '',
+          effectiveAge(s.age, s.dateOfBirth) ?? '',
+          s.dateOfBirth?.slice(0, 10) || '',
+          s.email,
+          s.phone || '',
+          s.secondaryPhone || '',
+          s.location || '',
+          s.programs.map(p => p.programName).join('; '),
+          s.classes.map(c => c.classCode).filter(Boolean).join('; '),
+          enrollmentDate,
+        ];
+      }),
     });
   };
 
