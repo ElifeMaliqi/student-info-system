@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { BookOpen, Plus, X, Clock, Users, ChevronDown, Trash2, UserPlus, GraduationCap, Edit2, Loader2, RefreshCw, Link2, Search, Check } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { useModulePermissions, useUser } from '../context/UserContext';
+import { useModulePermissions, useRoleExtra, useUser } from '../context/UserContext';
 import { api } from '../services/api';
 import { Class, ClassSession, ClassEnrollment, Program } from '../types';
 import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
@@ -19,9 +19,9 @@ function generateCode(): string {
 export default function AdminPrograms() {
   const { t } = useLanguage();
   const perms = useModulePermissions('programs');
-  // Admins see degrees and classes read-only; only superadmins add, edit or delete.
+  // Admins see degrees and classes read-only; superadmins (or admins whose role allows it) add, edit or delete.
   const { user } = useUser();
-  const readOnly = user?.role === 'admin';
+  const readOnly = !useRoleExtra('manage_classes');
   const notesFor = useRecordNotes(['degree', 'class'], user?.role === 'admin' || user?.role === 'superadmin');
   const permOverridden = perms.isOverridden || readOnly;
   const canCreate = perms.canCreate && !readOnly;

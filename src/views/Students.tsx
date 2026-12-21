@@ -16,7 +16,7 @@ import { SlideOver } from '../components/SlideOver';
 import { playPopSound } from '../utils/sound';
 import { exportCsv } from '../utils/csv';
 import { api } from '../services/api';
-import { useModulePermissions, useUser } from '../context/UserContext';
+import { useModulePermissions, useRoleExtra, useUser } from '../context/UserContext';
 import { AgeInput } from '../components/AgeInput';
 import { ageFields, effectiveAge, priceForAge, studentMonthlyPrice, validateAgeInput, type Pricing } from '../utils/age';
 import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
@@ -135,8 +135,8 @@ export default function Students() {
   const isPrivileged = user?.role === 'admin' || user?.role === 'superadmin';
   const notesFor = useRecordNotes(['student'], isPrivileged);
   const { canCreate: canCreateInvoices } = useModulePermissions('finance');
-  // Only superadmins may change a student's monthly price; admins see it disabled.
-  const isSuperadmin = user?.role === 'superadmin';
+  // Only superadmins (or admins whose role allows it) may change a student's monthly price; others see it disabled.
+  const canSetPrice = useRoleExtra('student_prices');
   const [view, setView] = useState<'list' | 'add' | 'success'>('list');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -2164,11 +2164,11 @@ export default function Students() {
                     placeholder={pricing
                       ? `${t('price.placeholder')}: ${priceForAge(effectiveAge(editForm.age, editForm.dateOfBirth), pricing.agePrices, pricing.defaultAmount).toFixed(2)}`
                       : t('price.placeholder')}
-                    disabled={!isSuperadmin}
-                    title={isSuperadmin ? undefined : t('price.superadmin_only')}
-                    className={`glass-input w-full px-3 py-2.5 rounded-xl text-sm ${isSuperadmin ? '' : 'opacity-50 cursor-not-allowed'}`}
+                    disabled={!canSetPrice}
+                    title={canSetPrice ? undefined : t('price.superadmin_only')}
+                    className={`glass-input w-full px-3 py-2.5 rounded-xl text-sm ${canSetPrice ? '' : 'opacity-50 cursor-not-allowed'}`}
                   />
-                  <p className="text-[10px] text-white/30 mt-1 ml-1">{isSuperadmin ? t('price.auto_hint') : t('price.superadmin_only')}</p>
+                  <p className="text-[10px] text-white/30 mt-1 ml-1">{canSetPrice ? t('price.auto_hint') : t('price.superadmin_only')}</p>
                 </div>
 
                 {isPrivileged && (

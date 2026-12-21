@@ -5,7 +5,7 @@ import {
   Clock, X, Search, Loader2, Check,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { useUser } from '../context/UserContext';
+import { useUser, useRoleExtra } from '../context/UserContext';
 import type { Program, Class, ClassEnrollment, AdminNote } from '../types';
 import { NoteField, EMPTY_NOTE, saveNote, useConfirm, useRecordNotes, RecordNotesButton, type NoteValue } from '../components/NoteField';
 
@@ -44,9 +44,9 @@ type StudentOption = { id: string; firstName: string; lastName: string; email: s
 export type ClassWithProgram = Class & { programName: string };
 
 export const AdminClasses: React.FC = () => {
-  // Admins see classes read-only; only superadmins add, edit or delete.
+  // Admins see classes read-only; superadmins (or admins whose role allows it) add, edit or delete.
   const { user } = useUser();
-  const canManage = user?.role === 'superadmin';
+  const canManage = useRoleExtra('manage_classes');
   const notesFor = useRecordNotes(['class'], user?.role === 'admin' || user?.role === 'superadmin');
   const [programs, setPrograms] = useState<Program[]>([]);
   const [classes, setClasses] = useState<ClassWithProgram[]>([]);
