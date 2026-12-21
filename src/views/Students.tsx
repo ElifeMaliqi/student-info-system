@@ -11,6 +11,7 @@ import {
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useLanguage } from '../context/LanguageContext';
 import { useDebounce } from '../hooks/useDebounce';
+import { useScrollLock } from '../hooks/useScrollLock';
 import { SlideOver } from '../components/SlideOver';
 import { playPopSound } from '../utils/sound';
 import { exportCsv } from '../utils/csv';
@@ -162,6 +163,7 @@ export default function Students() {
   const [degreeClasses, setDegreeClasses] = useState<{ id: string; title: string }[]>([]);
   const [loadingClasses, setLoadingClasses] = useState(false);
   const [editingStudent, setEditingStudent] = useState<AdminStudent | null>(null);
+  useScrollLock(!!editingStudent);
   const [editForm, setEditForm] = useState<EditStudentForm>({
     firstName: '',
     lastName: '',
@@ -2096,10 +2098,10 @@ export default function Students() {
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-              className="glass-card rounded-2xl p-6 w-full max-w-xl border border-white/10"
+              className="glass-card rounded-2xl w-full max-w-xl border border-white/10 max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between mb-5">
+              <div className="flex items-center justify-between px-6 pt-6 pb-5 shrink-0">
                 <h3 className="font-display text-xl font-medium text-white">Edit Student</h3>
                 <button
                   onClick={closeEdit}
@@ -2109,7 +2111,7 @@ export default function Students() {
                 </button>
               </div>
 
-              <div className="space-y-4">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-6 pb-2 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <input
                     type="text"
@@ -2293,22 +2295,22 @@ export default function Students() {
                 </div>
 
                 {isPrivileged && <NoteField value={note} onChange={setNote} />}
+              </div>
 
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    onClick={closeEdit}
-                    className="px-4 py-2 rounded-xl border border-white/10 text-sm hover:bg-white/5 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={() => void handleEditSave()}
-                    disabled={savingEdit}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white text-sm font-semibold disabled:opacity-60"
-                  >
-                    {savingEdit ? t('common.saving') : t('common.save_changes')}
-                  </button>
-                </div>
+              <div className="flex justify-end gap-2 px-6 py-4 border-t border-white/5 shrink-0">
+                <button
+                  onClick={closeEdit}
+                  className="px-4 py-2 rounded-xl border border-white/10 text-sm hover:bg-white/5 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => void handleEditSave()}
+                  disabled={savingEdit}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white text-sm font-semibold disabled:opacity-60"
+                >
+                  {savingEdit ? t('common.saving') : t('common.save_changes')}
+                </button>
               </div>
             </motion.div>
           </motion.div>

@@ -612,6 +612,7 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
         {/* Scrollable Area */}
         <div 
           ref={scrollRef}
+          data-scroll-root
           className="flex-1 overflow-y-auto p-4 lg:p-8 custom-scrollbar"
           onScroll={(e) => setIsScrolled((e.target as HTMLDivElement).scrollTop > 10)}
         >
