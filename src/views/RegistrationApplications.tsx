@@ -25,8 +25,10 @@ export default function RegistrationApplications() {
   const [roleTab, setRoleTab] = useState<'student' | 'teacher' | 'admin'>('student');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  // Admin accounts have no registration application, so the Admins tab (superadmin
-  // only) lists their profiles instead. Loaded the first time the tab opens.
+  // Admin accounts have no registration application, so the Admins tab lists their
+  // profiles instead. Loaded the first time the tab opens. Only superadmins (and
+  // admins whose role switches on the Users page) reach this page; giving roles
+  // and impersonating stay superadmin-only.
   const isSuperadmin = user?.role === 'superadmin';
   const notesFor = useRecordNotes(['registration', 'account'], user?.role === 'admin' || isSuperadmin);
   const [admins, setAdmins] = useState<UserWithRole[] | null>(null);
@@ -336,7 +338,7 @@ export default function RegistrationApplications() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-medium tracking-tight mb-1">
-            {user?.role === 'superadmin' ? t('nav.users') : t('registrations.title')}
+            {t('nav.users')}
           </h1>
           <p className="text-white/50 text-sm">
             {t('registrations.desc')}
@@ -383,7 +385,7 @@ export default function RegistrationApplications() {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {(isSuperadmin ? (['student', 'teacher', 'admin'] as const) : (['student', 'teacher'] as const)).map((r) => (
+        {(['student', 'teacher', 'admin'] as const).map((r) => (
           <button
             key={r}
             onClick={() => setRoleTab(r)}

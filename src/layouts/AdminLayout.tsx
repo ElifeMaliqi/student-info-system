@@ -10,7 +10,7 @@ import {
   ShieldCheck, GraduationCap, ChevronRight, Loader2, AlertCircle, Presentation, StickyNote, VenetianMask
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { useUser, useModulePermissions } from '../context/UserContext';
+import { useUser, useModulePermissions, useRoleExtra } from '../context/UserContext';
 import { CommandPalette } from '../components/CommandPalette';
 import { SlideOver } from '../components/SlideOver';
 import { playPopSound } from '../utils/sound';
@@ -43,6 +43,8 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
   const { user, impersonator } = useUser();
   // New User creates accounts: Students > create in a role (Superadmin > Roles).
   const usersPerm = useModulePermissions('users');
+  // Admins whose role switches on the Users page get it like the superadmin.
+  const hasUsersPage = useRoleExtra('users_page');
   const pathname = usePathname();
   const [stoppingImpersonation, setStoppingImpersonation] = useState(false);
 
@@ -151,8 +153,8 @@ export default function AdminLayout({ children, onLogout, role }: AdminLayoutPro
     { id: 'teachers', label: t('nav.teachers'), icon: Presentation },
     { id: 'programs', label: t('nav.programs'), icon: BookOpen },
     { id: 'classes', label: t('nav.classes'), icon: GraduationCap },
-    // The Users page (/users, formerly /registrations) is superadmin-only; admins don't get it.
-    ...(role === 'superadmin' ? [{ id: 'users', label: t('nav.users'), icon: UserPlus }] : []),
+    // The Users page (/users, formerly /registrations) is superadmin-only, unless an admin's role switches it on.
+    ...(role === 'superadmin' || hasUsersPage ? [{ id: 'users', label: t('nav.users'), icon: UserPlus }] : []),
     { id: 'calendar', label: t('nav.calendar'), icon: CalendarDays },
     { id: 'attendance', label: t('nav.attendance'), icon: CalendarCheck },
     { id: 'grades', label: t('nav.grades'), icon: ClipboardList },
