@@ -68,8 +68,8 @@ function rolePermissions(raw: unknown): Record<string, string[]> | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-/** Archived students can no longer sign in or use an existing session. */
-const ARCHIVED_STUDENT_MESSAGE = 'This account has been archived. Please contact the school.';
+/** Archived accounts can no longer sign in or use an existing session (superadmins can't be archived). */
+const ARCHIVED_ACCOUNT_MESSAGE = 'This account has been archived. Please contact the school.';
 
 const IMPERSONATION_PURPOSE = 'impersonation';
 const IMPERSONATION_EXPIRY = '1h';
@@ -102,7 +102,7 @@ export async function loginWithPassword(
 
   const profile = rows[0];
   if (!profile) throw new Error('Invalid login credentials');
-  if (profile.role === 'student' && profile.is_archived) throw new Error(ARCHIVED_STUDENT_MESSAGE);
+  if (profile.role !== 'superadmin' && profile.is_archived) throw new Error(ARCHIVED_ACCOUNT_MESSAGE);
 
   const token = await new SignJWT({ sub: profile.id, email: profile.email, role: profile.role })
     .setProtectedHeader({ alg: 'HS256' })
@@ -165,11 +165,11 @@ export async function verifyToken(token: string): Promise<AuthUser | null> {
     };
   }
 
-  // An archived student's session ends: every request is refused.
+  // An archived account's session ends: every request is refused.
   const { rows } = await query<{ id: string; email: string; role: string; permissions: unknown }>(
     `SELECT p.id, p.email, p.role, ${PERMISSIONS_SQL('p')} AS permissions
      FROM profiles p
-     WHERE p.id = $1 AND NOT (p.role = 'student' AND COALESCE(p.is_archived, false))`,
+     WHERE p.id = $1 AND NOT (p.role <> 'superadmin' AND COALESCE(p.is_archived, false))`,
     [id]
   );
   const r = rows[0];
