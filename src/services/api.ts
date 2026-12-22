@@ -4616,6 +4616,27 @@ export const api = {
       if (!response.ok || result.error) throw new Error(result.error?.message || 'Failed to assign classes');
     },
 
+    /** Archived accounts can't sign in; their data is kept. */
+    setArchived: async (userId: string, archived: boolean): Promise<void> => {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ is_archived: archived, archived_at: archived ? new Date().toISOString() : null })
+        .eq('id', userId);
+      if (error) throw new Error(error.message);
+    },
+
+    /** Permanently deletes an admin and their data (superadmin only). */
+    deleteAdmin: async (adminId: string): Promise<void> => {
+      const response = await fetch('/api/db', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ queryName: 'users.deleteAdmin', params: [adminId] }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.error) throw new Error(result.error?.message || 'Failed to delete admin account.');
+      if (!result.rows?.length) throw new Error('This admin could not be deleted. If they still have classes, move them to a teacher first.');
+    },
+
     /** Permanently deletes a teacher. The DB function refuses while they still have classes. */
     deleteTeacher: async (teacherId: string): Promise<void> => {
       const { data, error } = await supabase.rpc<{ success?: boolean; message?: string }>('admin_delete_teacher_account', {
