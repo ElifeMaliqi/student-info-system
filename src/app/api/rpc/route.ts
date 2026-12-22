@@ -13,8 +13,8 @@ export async function POST(req: NextRequest) {
   }
 
   const { fn, args } = (await req.json()) as { fn: string; args: Record<string, unknown> };
-  // Removing a teacher is superadmin work in the app (Teachers and Users pages), or an admin's whose role allows it.
-  if (fn === 'admin_delete_teacher_account' && user.role !== 'superadmin' && !hasExtra(user, 'manage_teachers') && !hasExtra(user, 'users_page')) {
+  // Removing a teacher is superadmin work in the app (Teachers and Users pages), or an admin's whose role allows it on the Teachers page.
+  if (fn === 'admin_delete_teacher_account' && user.role !== 'superadmin' && !hasExtra(user, 'manage_teachers')) {
     return NextResponse.json({ data: null, error: { message: 'Forbidden' } }, { status: 403 });
   }
   const limited = checkRpc(user, fn);

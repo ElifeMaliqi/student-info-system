@@ -58,15 +58,13 @@ export function extraAllowsWrite(user: Pick<AuthUser, 'role' | 'permissions'>, t
   return (EXTRA_WRITE_TABLES[table] || []).some((extra) => hasExtra(user, extra));
 }
 
-// The Users page approves, rejects and deletes registrations and their accounts. An
+// The Users page approves, rejects and archives registrations and their accounts
+// (deleting there is superadmin only). An
 // admin with that extra may make exactly these changes even when their role limits
 // Students or Teachers.
 const USERS_PAGE_CALLS = new Set([
   'approve_registration_application',
-  'admin_delete_student_account',
-  'admin_delete_teacher_account',
   'registrations.syncLoginPassword',
-  'registrations.deleteApplication',
 ]);
 // Approving a returning student reactivates their profile and carries their age over.
 const USERS_PAGE_PROFILE_COLUMNS = ['is_archived', 'archived_at', 'age', 'date_of_birth'];

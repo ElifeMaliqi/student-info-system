@@ -52,7 +52,7 @@ export const NAMED_QUERIES: Record<string, NamedQuery> = {
     sql: `SELECT id, role FROM profiles WHERE lower(email) = lower($1) LIMIT 1`,
   },
   'registrations.deleteApplication': {
-    roles: ADMINS,
+    roles: SUPERADMIN,
     sql: `DELETE FROM registration_applications WHERE id = $1`,
   },
   'registrations.enrolledStudentEmails': {

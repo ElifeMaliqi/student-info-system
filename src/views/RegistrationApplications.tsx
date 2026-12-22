@@ -627,7 +627,7 @@ export default function RegistrationApplications() {
                     <ArchiveRestore className="w-5 h-5" />
                   </button>
                 )}
-                {(!permOverridden || canDelete) && (
+                {isSuperadmin && (
                   <button
                     onClick={(e) => doDelete(app, e)}
                     disabled={!!processingId}
