@@ -65,6 +65,7 @@ export function extraAllowsWrite(user: Pick<AuthUser, 'role' | 'permissions'>, t
 const USERS_PAGE_CALLS = new Set([
   'approve_registration_application',
   'registrations.syncLoginPassword',
+  'finance.snapshotArchivedClass',
 ]);
 // Approving a returning student reactivates their profile and carries their age over.
 const USERS_PAGE_PROFILE_COLUMNS = ['is_archived', 'archived_at', 'age', 'date_of_birth'];
@@ -76,7 +77,8 @@ function usersPageAllowsCall(user: AuthUser, name: string): boolean {
 function usersPageAllowsWrite(user: AuthUser, req: DbQueryRequest): boolean {
   if (!hasExtra(user, 'users_page')) return false;
   if (req.table === 'registration_applications') return req.action === 'update';
-  if (req.table === 'class_enrollments') return req.action === 'insert';
+  // Approving enrolls a student; archiving takes them out of their classes.
+  if (req.table === 'class_enrollments') return req.action === 'insert' || req.action === 'delete';
   if (req.table === 'profiles' && req.action === 'update') {
     const rows = !req.body ? [] : Array.isArray(req.body) ? req.body : [req.body];
     return rows.every((r) => Object.keys(r).every((k) => USERS_PAGE_PROFILE_COLUMNS.includes(k)));

@@ -210,11 +210,11 @@ export default function RegistrationApplications() {
   const doArchive = async (app: RegistrationApplication, e?: { stopPropagation: () => void }) => {
     e?.stopPropagation();
     const name = `${app.firstName} ${app.lastName}`;
-    const archiveNote = await ask({ title: `${t('registrations.archive')}?`, message: <strong className="text-white/80">{name}</strong>, confirmLabel: t('registrations.archive'), danger: false });
+    const archiveNote = await ask({ title: `${t('registrations.archive')}?`, message: app.status === 'approved' ? t(app.role === 'student' ? 'registrations.archive_student_msg' : 'registrations.archive_account_msg').replace('{name}', name) : <strong className="text-white/80">{name}</strong>, confirmLabel: t('registrations.archive'), danger: false });
     if (!archiveNote) return;
     try {
       setProcessingId(app.id);
-      await api.registrations.archive(app.id);
+      await api.registrations.archive(app);
       await saveNote('people', `Registration archived – ${name} (${app.role})`, archiveNote, { type: 'registration', id: app.id });
       await loadApplications();
       if (selectedApp?.id === app.id) closeModal();
@@ -232,7 +232,7 @@ export default function RegistrationApplications() {
     if (!unarchiveNote) return;
     try {
       setProcessingId(app.id);
-      await api.registrations.unarchive(app.id);
+      await api.registrations.unarchive(app);
       await saveNote('people', `Registration unarchived – ${name} (${app.role})`, unarchiveNote, { type: 'registration', id: app.id });
       await loadApplications();
       if (selectedApp?.id === app.id) closeModal();
@@ -1007,7 +1007,7 @@ export default function RegistrationApplications() {
               {selectedApp.isArchived && !confirmAction && (
                 <div className="flex gap-3 pt-4 border-t border-white/10">
                   <div className="flex-1 px-4 py-3 rounded-xl bg-amber-500/5 border border-amber-500/20 text-sm text-amber-400/80">
-                    {t('registrations.this_app_archived')}
+                    {selectedApp.role === 'teacher' && selectedApp.status === 'approved' ? t('registrations.account_archived') : t('registrations.this_app_archived')}
                   </div>
                   <button
                     onClick={() => doUnarchive(selectedApp)}

@@ -676,6 +676,24 @@ export const api = {
         .update({ is_archived: true, archived_at: recordLeft ? new Date().toISOString() : null })
         .eq('id', studentId);
       if (error) throw new Error(error.message);
+
+      // 4. Move their registration to the Archived list on the Users page
+      await api.finance.setRegistrationArchived(studentId, true);
+    },
+
+    setRegistrationArchived: async (studentId: string, archived: boolean): Promise<void> => {
+      const { data: profile, error: profErr } = await supabase
+        .from('profiles')
+        .select('email')
+        .eq('id', studentId)
+        .maybeSingle();
+      if (profErr) throw new Error(profErr.message);
+      if (!profile?.email) return;
+      const { error } = await supabase
+        .from('registration_applications')
+        .update({ is_archived: archived })
+        .eq('email', profile.email.toLowerCase());
+      if (error) throw new Error(error.message);
     },
 
     unarchiveStudent: async (studentId: string): Promise<void> => {
@@ -684,6 +702,7 @@ export const api = {
         .update({ is_archived: false, archived_at: null })
         .eq('id', studentId);
       if (error) throw new Error(error.message);
+      await api.finance.setRegistrationArchived(studentId, false);
     },
 
     upsertOverrides: async (studentIds: string[], overrides: { amount?: number; discountPercent?: number; dueDay?: number; titleTemplate?: string }): Promise<void> => {
@@ -2306,20 +2325,50 @@ export const api = {
       });
     },
 
-    archive: async (applicationId: string): Promise<void> => {
+    // Archiving also blocks the person's account; all their data is kept. A student
+    // goes through the same archive as on their profile and in Finance.
+    archive: async (app: { id: string; email: string; role: string }): Promise<void> => {
+      if (app.role === 'teacher') await api.registrations.setTeacherArchived(app.email, true);
+      if (app.role === 'student') {
+        const { data: account, error: accountErr } = await supabase
+          .from('profiles')
+          .select('id, is_archived')
+          .eq('email', app.email.trim().toLowerCase())
+          .eq('role', 'student')
+          .maybeSingle();
+        if (accountErr) throw new Error(accountErr.message);
+        if (account?.id && !account.is_archived) await api.finance.archiveStudent(account.id);
+      }
       const { error } = await supabase
         .from('registration_applications')
         .update({ is_archived: true })
-        .eq('id', applicationId);
+        .eq('id', app.id);
       if (error) throw new Error(error.message);
     },
 
-    unarchive: async (applicationId: string): Promise<void> => {
+    // A teacher with an account gets their access straight back; everyone else
+    // returns to pending.
+    unarchive: async (app: { id: string; email: string; role: string }): Promise<void> => {
+      const restored = app.role === 'teacher' && await api.registrations.setTeacherArchived(app.email, false);
       const { error } = await supabase
         .from('registration_applications')
-        .update({ is_archived: false, status: 'pending' })
-        .eq('id', applicationId);
+        .update(restored ? { is_archived: false } : { is_archived: false, status: 'pending' })
+        .eq('id', app.id);
       if (error) throw new Error(error.message);
+    },
+
+    /** False when there is no teacher account with this email. */
+    setTeacherArchived: async (email: string, archived: boolean): Promise<boolean> => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('email', email.trim().toLowerCase())
+        .eq('role', 'teacher')
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data?.id) return false;
+      await api.users.setArchived(data.id, archived);
+      return true;
     },
 
     /** Deletes a registration and, when the person has an account of the same role,
