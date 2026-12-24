@@ -104,7 +104,7 @@ export default function RegistrationApplications() {
 
   useEffect(() => {
     if (roleTab !== 'admin' || admins !== null) return;
-    api.users.getAll({ role: 'admin', isArchived: false })
+    api.users.getAll({ role: 'admin' })
       .then(setAdmins)
       .catch((e) => { setAdmins([]); setAdminsError(e instanceof Error ? e.message : 'Failed to load admins'); });
   }, [roleTab, admins]);
@@ -210,11 +210,11 @@ export default function RegistrationApplications() {
   const doArchive = async (app: RegistrationApplication, e?: { stopPropagation: () => void }) => {
     e?.stopPropagation();
     const name = `${app.firstName} ${app.lastName}`;
-    const archiveNote = await ask({ title: `${t('registrations.archive')}?`, message: <strong className="text-white/80">{name}</strong>, confirmLabel: t('registrations.archive'), danger: false });
+    const archiveNote = await ask({ title: `${t('registrations.archive')}?`, message: app.status === 'approved' ? t(app.role === 'student' ? 'registrations.archive_student_msg' : 'registrations.archive_account_msg').replace('{name}', name) : <strong className="text-white/80">{name}</strong>, confirmLabel: t('registrations.archive'), danger: false });
     if (!archiveNote) return;
     try {
       setProcessingId(app.id);
-      await api.registrations.archive(app.id);
+      await api.registrations.archive(app);
       await saveNote('people', `Registration archived – ${name} (${app.role})`, archiveNote, { type: 'registration', id: app.id });
       await loadApplications();
       if (selectedApp?.id === app.id) closeModal();
@@ -232,7 +232,7 @@ export default function RegistrationApplications() {
     if (!unarchiveNote) return;
     try {
       setProcessingId(app.id);
-      await api.registrations.unarchive(app.id);
+      await api.registrations.unarchive(app);
       await saveNote('people', `Registration unarchived – ${name} (${app.role})`, unarchiveNote, { type: 'registration', id: app.id });
       await loadApplications();
       if (selectedApp?.id === app.id) closeModal();
@@ -253,6 +253,42 @@ export default function RegistrationApplications() {
       await saveNote('people', `Registration and account deleted – ${app.firstName} ${app.lastName} (${app.role})`, deleteNote);
       await loadApplications();
       if (selectedApp?.id === app.id) closeModal();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Failed to delete');
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  // Superadmin only (the server checks too): archive keeps the admin's data but
+  // blocks their access, delete removes the account and its data for good.
+  const doArchiveAdmin = async (a: UserWithRole) => {
+    const archive = !a.isArchived;
+    const name = `${a.firstName} ${a.lastName}`;
+    const label = archive ? t('registrations.archive') : t('registrations.unarchive');
+    const adminNote = await ask({ title: `${label}?`, message: t(archive ? 'registrations.archive_account_msg' : 'registrations.unarchive_account_msg').replace('{name}', name), confirmLabel: label, danger: false });
+    if (!adminNote) return;
+    try {
+      setProcessingId(a.id);
+      await api.users.setArchived(a.id, archive);
+      await saveNote('people', `Admin account ${archive ? 'archived' : 'unarchived'} – ${name}`, adminNote, { type: 'account', id: a.email.toLowerCase() });
+      setAdmins(prev => prev && prev.map(x => (x.id === a.id ? { ...x, isArchived: archive } : x)));
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Failed to change the account');
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const doDeleteAdmin = async (a: UserWithRole) => {
+    const name = `${a.firstName} ${a.lastName}`;
+    const deleteNote = await ask({ title: `${t('notes.delete')}?`, message: t('registrations.delete_admin_confirm').replace('{name}', name), confirmLabel: t('notes.delete') });
+    if (!deleteNote) return;
+    try {
+      setProcessingId(a.id);
+      await api.users.deleteAdmin(a.id);
+      await saveNote('people', `Admin account deleted – ${name}`, deleteNote);
+      setAdmins(prev => prev && prev.filter(x => x.id !== a.id));
     } catch (error) {
       alert(error instanceof Error ? error.message : 'Failed to delete');
     } finally {
@@ -315,7 +351,9 @@ export default function RegistrationApplications() {
     !q || [`${u.firstName ?? ''} ${u.lastName ?? ''}`, u.email, u.phone, u.secondaryPhone]
       .some(v => (v ?? '').toLowerCase().includes(q));
   const searchedApps = filteredApps.filter(matchesSearch);
-  const searchedAdmins = (admins ?? []).filter(matchesSearch);
+  const activeAdmins = (admins ?? []).filter(a => !a.isArchived);
+  const archivedAdmins = (admins ?? []).filter(a => a.isArchived);
+  const searchedAdmins = (filter === 'archived' ? archivedAdmins : activeAdmins).filter(matchesSearch);
   const total = roleTab === 'admin' ? searchedAdmins.length : searchedApps.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -345,6 +383,22 @@ export default function RegistrationApplications() {
           </p>
         </div>
 
+        {roleTab === 'admin' && <div className="flex flex-wrap gap-2">
+          {(['all', 'archived'] as const).map((f) => (
+            <button
+              key={f}
+              onClick={() => setFilter(f)}
+              className={`px-4 py-2 text-xs font-medium uppercase tracking-wider rounded-xl transition-all flex items-center gap-1.5 ${
+                (filter === 'archived') === (f === 'archived')
+                  ? 'bg-gradient-to-r from-[#fc0ce4] to-[#949ce4] text-white'
+                  : 'bg-white/5 text-white/50 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              {f === 'archived' && <Archive className="w-3.5 h-3.5" />}
+              {f === 'archived' ? t('registrations.archived') : t('registrations.active')} ({f === 'archived' ? archivedAdmins.length : activeAdmins.length})
+            </button>
+          ))}
+        </div>}
         {roleTab !== 'admin' && <div className="flex flex-wrap gap-2">
           {(['all', 'pending', 'approved', 'rejected'] as const).map((f) => (
             <button
@@ -457,6 +511,28 @@ export default function RegistrationApplications() {
                       title={t('impersonate.button')}
                     >
                       {processingId === a.id ? <Loader2 className="w-5 h-5 animate-spin" /> : <VenetianMask className="w-5 h-5" />}
+                    </button>
+                  )}
+                  {isSuperadmin && (
+                    <button
+                      onClick={() => doArchiveAdmin(a)}
+                      disabled={!!processingId}
+                      className={a.isArchived
+                        ? 'p-2 rounded-xl bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 transition-colors disabled:opacity-50'
+                        : 'p-2 rounded-xl bg-white/5 text-white/40 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50'}
+                      title={a.isArchived ? t('registrations.unarchive') : t('registrations.archive')}
+                    >
+                      {a.isArchived ? <ArchiveRestore className="w-5 h-5" /> : <Archive className="w-5 h-5" />}
+                    </button>
+                  )}
+                  {isSuperadmin && (
+                    <button
+                      onClick={() => doDeleteAdmin(a)}
+                      disabled={!!processingId}
+                      className="p-2 rounded-xl bg-red-400/10 text-red-400 hover:bg-red-400/20 transition-colors disabled:opacity-50"
+                      title={t('registrations.delete')}
+                    >
+                      <Trash2 className="w-5 h-5" />
                     </button>
                   )}
                 </div>
@@ -627,7 +703,7 @@ export default function RegistrationApplications() {
                     <ArchiveRestore className="w-5 h-5" />
                   </button>
                 )}
-                {(!permOverridden || canDelete) && (
+                {isSuperadmin && (
                   <button
                     onClick={(e) => doDelete(app, e)}
                     disabled={!!processingId}
@@ -931,7 +1007,7 @@ export default function RegistrationApplications() {
               {selectedApp.isArchived && !confirmAction && (
                 <div className="flex gap-3 pt-4 border-t border-white/10">
                   <div className="flex-1 px-4 py-3 rounded-xl bg-amber-500/5 border border-amber-500/20 text-sm text-amber-400/80">
-                    {t('registrations.this_app_archived')}
+                    {selectedApp.role === 'teacher' && selectedApp.status === 'approved' ? t('registrations.account_archived') : t('registrations.this_app_archived')}
                   </div>
                   <button
                     onClick={() => doUnarchive(selectedApp)}

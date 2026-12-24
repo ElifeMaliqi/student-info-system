@@ -52,7 +52,7 @@ export const NAMED_QUERIES: Record<string, NamedQuery> = {
     sql: `SELECT id, role FROM profiles WHERE lower(email) = lower($1) LIMIT 1`,
   },
   'registrations.deleteApplication': {
-    roles: ADMINS,
+    roles: SUPERADMIN,
     sql: `DELETE FROM registration_applications WHERE id = $1`,
   },
   'registrations.enrolledStudentEmails': {
@@ -198,6 +198,40 @@ export const NAMED_QUERIES: Record<string, NamedQuery> = {
       WHERE ($1::text IS NULL OR p.role = $1::text)
         AND ($2::boolean IS NULL OR p.is_archived = $2::boolean)
       ORDER BY p.created_at DESC`,
+  },
+  // Permanently deletes an admin account with its login, notes and calendar events
+  // (the last two cascade). Records about other people that the admin only entered
+  // are kept with the author cleared; their grade tables go to the class's teacher.
+  // Returns no row when the account isn't an admin or still has classes, which would
+  // cascade to enrollments, grades and invoices.
+  'users.deleteAdmin': {
+    roles: SUPERADMIN,
+    validate: (p) => (isUuid(p[0]) ? null : 'Invalid id'),
+    sql: `
+      WITH target AS (
+        SELECT id FROM profiles
+        WHERE id = $1::uuid AND role = 'admin'
+          AND NOT EXISTS (SELECT 1 FROM classes WHERE teacher_id = $1::uuid)
+      ),
+      gt AS (
+        UPDATE grade_tables g SET teacher_id = c.teacher_id
+        FROM classes c
+        WHERE c.id = g.class_id AND g.teacher_id = (SELECT id FROM target)
+      ),
+      gte AS (
+        UPDATE grade_table_entries SET graded_by = NULL WHERE graded_by = (SELECT id FROM target)
+      ),
+      att AS (
+        UPDATE class_attendance SET recorded_by = NULL WHERE recorded_by = (SELECT id FROM target)
+      ),
+      reg AS (
+        UPDATE registration_applications SET reviewed_by = NULL WHERE reviewed_by = (SELECT id FROM target)
+      ),
+      au AS (
+        DELETE FROM auth_users WHERE id = (SELECT id FROM target)
+      )
+      DELETE FROM profiles WHERE id = (SELECT id FROM target)
+      RETURNING id`,
   },
   'users.teacherOverview': {
     roles: ADMINS,

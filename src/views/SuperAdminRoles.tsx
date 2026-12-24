@@ -521,7 +521,7 @@ export const SuperAdminRoles: React.FC = () => {
                   })}
                   <div className="rounded-2xl border p-4 bg-white/[0.03] border-white/5">
                     <ExtraSwitch extra={USERS_PAGE_EXTRA} on={extras.has(USERS_PAGE_EXTRA.key)} onToggle={() => toggleExtra(USERS_PAGE_EXTRA.key)} />
-                    <p className="text-[11px] text-white/35 mt-2">Giving roles and impersonating accounts always stay with the superadmin.</p>
+                    <p className="text-[11px] text-white/35 mt-2">Giving roles, impersonating, deleting accounts on this page and archiving admins always stay with the superadmin.</p>
                   </div>
                 </div>
               </div>

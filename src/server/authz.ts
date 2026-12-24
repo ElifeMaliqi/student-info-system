@@ -257,6 +257,12 @@ export function authorizeDbRequest(user: AuthzUser, req: DbQueryRequest): AuthzD
     const rows = bodyRows(req);
     if (rows.some((r) => r.role === 'superadmin')) return DENY;
     if (role !== 'superadmin' && rows.some((r) => 'role' in r || 'system_role_id' in r)) return DENY;
+    // Accounts are only removed through the delete functions, and only the
+    // superadmin archives or restores admin accounts.
+    if (role !== 'superadmin' && (action === 'delete' || action === 'upsert')) return DENY;
+    if (role === 'admin' && rows.some((r) => 'is_archived' in r || 'archived_at' in r)) {
+      req.filters = [...(req.filters || []), { op: 'neq', column: 'role', value: 'admin' }];
+    }
   }
   // ID document links are opened by admins, so only documents this app stored.
   if ((table === 'registration_applications' || table === 'profiles') && isWrite(action)) {
